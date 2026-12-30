@@ -31,6 +31,7 @@
 #include "fsfat_test_libcpath.h"
 #include "fsfat_test_libfsfat.h"
 #include "fsfat_test_macros.h"
+#include "fsfat_test_memory.h"
 #include "fsfat_test_unused.h"
 
 #include "../fsfattools/mount_path_string.h"
@@ -47,11 +48,12 @@
 int fsfat_test_tools_mount_path_string_copy_hexadecimal_to_integer_32_bit(
      void )
 {
-	system_character_t error_string[ 5 ] = { '2', '0', 'Z', '8', 0 };
-	system_character_t string[ 5 ]       = { '2', '0', '2', '8', 0 };
-	libcerror_error_t *error             = NULL;
-	uint32_t value_32bit                 = 0;
-	int result                           = 0;
+	system_character_t error_string[ 5 ]     = { '2', '0', 'Z', '8', 0 };
+	system_character_t lowercase_string[ 5 ] = { '2', '0', 'a', 'f', 0 };
+	system_character_t string[ 5 ]           = { '2', '0', '2', '8', 0 };
+	libcerror_error_t *error                 = NULL;
+	uint32_t value_32bit                     = 0;
+	int result                               = 0;
 
 	/* Test regular cases
 	 */
@@ -70,6 +72,26 @@ int fsfat_test_tools_mount_path_string_copy_hexadecimal_to_integer_32_bit(
 	 "value_32bit",
 	 value_32bit,
 	 (uint32_t) 0x2028 );
+
+	FSFAT_TEST_ASSERT_IS_NULL(
+	 "error",
+	 error );
+
+	result = mount_path_string_copy_hexadecimal_to_integer_32_bit(
+	          lowercase_string,
+	          4,
+	          &value_32bit,
+	          &error );
+
+	FSFAT_TEST_ASSERT_EQUAL_INT(
+	 "result",
+	 result,
+	 1 );
+
+	FSFAT_TEST_ASSERT_EQUAL_UINT32(
+	 "value_32bit",
+	 value_32bit,
+	 (uint32_t) 0x20af );
 
 	FSFAT_TEST_ASSERT_IS_NULL(
 	 "error",
@@ -208,11 +230,23 @@ int fsfat_test_tools_mount_path_string_copy_from_file_entry_path(
 
 	system_character_t file_entry_path1[ 5 ] = { 't', 'e', 's', 't', 0 };
 	system_character_t file_entry_path2[ 5 ] = { 't', 'e', 0x03, 't', 0 };
+	system_character_t file_entry_path6[ 5 ] = { 't', 'e', 0, 't', 0 };
+	system_character_t file_entry_path7[ 5 ] = { 't', 'e', 0x7f, 't', 0 };
 	system_character_t expected_path1[ 5 ]   = { 't', 'e', 's', 't', 0 };
+	system_character_t expected_path6[ 3 ]   = { 't', 'e', 0 };
+	system_character_t expected_path7[ 8 ]   = { 't', 'e', ESCAPE_CHARACTER, 'x', '7', 'f', 't', 0 };
+#if !defined( HAVE_WIDE_SYSTEM_CHARACTER )
+	system_character_t invalid_utf8_path[ 3 ] = { 't', (system_character_t) 0xff, 0 };
+#endif
 	libcerror_error_t *error                 = NULL;
 	system_character_t *path                 = NULL;
 	size_t path_size                         = 0;
 	int result                               = 0;
+
+#if defined( HAVE_FSFAT_TEST_MEMORY )
+	int number_of_malloc_fail_tests          = 1;
+	int test_number                          = 0;
+#endif
 
 	/* Test regular cases
 	 */
@@ -430,6 +464,78 @@ int fsfat_test_tools_mount_path_string_copy_from_file_entry_path(
 
 	path = NULL;
 
+	/* Test embedded NUL character and 0x7f control character
+	 */
+	result = mount_path_string_copy_from_file_entry_path(
+	          &path,
+	          &path_size,
+	          file_entry_path6,
+	          4,
+	          &error );
+
+	FSFAT_TEST_ASSERT_EQUAL_INT(
+	 "result",
+	 result,
+	 1 );
+
+	FSFAT_TEST_ASSERT_IS_NOT_NULL(
+	 "path",
+	 path );
+
+	FSFAT_TEST_ASSERT_IS_NULL(
+	 "error",
+	 error );
+
+	result = memory_compare(
+	          path,
+	          expected_path6,
+	          3 );
+
+	FSFAT_TEST_ASSERT_EQUAL_INT(
+	 "result",
+	 result,
+	 0 );
+
+	memory_free(
+	 path );
+
+	path = NULL;
+
+	result = mount_path_string_copy_from_file_entry_path(
+	          &path,
+	          &path_size,
+	          file_entry_path7,
+	          4,
+	          &error );
+
+	FSFAT_TEST_ASSERT_EQUAL_INT(
+	 "result",
+	 result,
+	 1 );
+
+	FSFAT_TEST_ASSERT_IS_NOT_NULL(
+	 "path",
+	 path );
+
+	FSFAT_TEST_ASSERT_IS_NULL(
+	 "error",
+	 error );
+
+	result = memory_compare(
+	          path,
+	          expected_path7,
+	          8 );
+
+	FSFAT_TEST_ASSERT_EQUAL_INT(
+	 "result",
+	 result,
+	 0 );
+
+	memory_free(
+	 path );
+
+	path = NULL;
+
 	/* Test error cases
 	 */
 	result = mount_path_string_copy_from_file_entry_path(
@@ -527,6 +633,93 @@ int fsfat_test_tools_mount_path_string_copy_from_file_entry_path(
 	libcerror_error_free(
 	 &error );
 
+	result = mount_path_string_copy_from_file_entry_path(
+	          &path,
+	          &path_size,
+	          file_entry_path1,
+	          (size_t) ( ( SSIZE_MAX - 1 ) / ( sizeof( system_character_t ) * 10 ) ) + 1,
+	          &error );
+
+	FSFAT_TEST_ASSERT_EQUAL_INT(
+	 "result",
+	 result,
+	 -1 );
+
+	FSFAT_TEST_ASSERT_IS_NOT_NULL(
+	 "error",
+	 error );
+
+	libcerror_error_free(
+	 &error );
+
+#if !defined( HAVE_WIDE_SYSTEM_CHARACTER )
+	result = mount_path_string_copy_from_file_entry_path(
+	          &path,
+	          &path_size,
+	          invalid_utf8_path,
+	          2,
+	          &error );
+
+	FSFAT_TEST_ASSERT_EQUAL_INT(
+	 "result",
+	 result,
+	 -1 );
+
+	FSFAT_TEST_ASSERT_IS_NOT_NULL(
+	 "error",
+	 error );
+
+	libcerror_error_free(
+	 &error );
+#endif /* !defined( HAVE_WIDE_SYSTEM_CHARACTER ) */
+
+#if defined( HAVE_FSFAT_TEST_MEMORY )
+	for( test_number = 0;
+	     test_number < number_of_malloc_fail_tests;
+	     test_number++ )
+	{
+		fsfat_test_malloc_attempts_before_fail = test_number;
+
+		result = mount_path_string_copy_from_file_entry_path(
+		          &path,
+		          &path_size,
+		          file_entry_path1,
+		          4,
+		          &error );
+
+		if( fsfat_test_malloc_attempts_before_fail != -1 )
+		{
+			fsfat_test_malloc_attempts_before_fail = -1;
+
+			if( path != NULL )
+			{
+				memory_free(
+				 path );
+
+				path = NULL;
+			}
+		}
+		else
+		{
+			FSFAT_TEST_ASSERT_EQUAL_INT(
+			 "result",
+			 result,
+			 -1 );
+
+			FSFAT_TEST_ASSERT_IS_NULL(
+			 "path",
+			 path );
+
+			FSFAT_TEST_ASSERT_IS_NOT_NULL(
+			 "error",
+			 error );
+
+			libcerror_error_free(
+			 &error );
+		}
+	}
+#endif /* defined( HAVE_FSFAT_TEST_MEMORY ) */
+
 	return( 1 );
 
 on_error:
@@ -568,10 +761,28 @@ int fsfat_test_tools_mount_path_string_copy_to_file_entry_path(
 	system_character_t expected_file_entry_path5[ 6 ] = { LIBFSFAT_SEPARATOR, 't', 'e', LIBFSFAT_SEPARATOR, 't', 0 };
 	system_character_t path1[ 6 ]                     = { LIBCPATH_SEPARATOR, 't', 'e', 's', 't', 0 };
 	system_character_t path5[ 6 ]                     = { LIBCPATH_SEPARATOR, 't', 'e', LIBCPATH_SEPARATOR, 't', 0 };
+	system_character_t path_relative[ 5 ]             = { 't', 'e', 's', 't', 0 };
+	system_character_t path_trailing_escape[ 3 ]      = { LIBCPATH_SEPARATOR, ESCAPE_CHARACTER, 0 };
+	system_character_t path_short_hex[ 4 ]            = { LIBCPATH_SEPARATOR, ESCAPE_CHARACTER, 'x', 0 };
+	system_character_t path_bad_hex[ 6 ]              = { LIBCPATH_SEPARATOR, ESCAPE_CHARACTER, 'x', 'z', 'z', 0 };
+	system_character_t path_oob_hex[ 6 ]              = { LIBCPATH_SEPARATOR, ESCAPE_CHARACTER, 'x', '4', '1', 0 };
+	system_character_t path_short_unicode[ 6 ]        = { LIBCPATH_SEPARATOR, ESCAPE_CHARACTER, 'U', '0', '0', 0 };
+	system_character_t path_bad_unicode[ 12 ]         = { LIBCPATH_SEPARATOR, ESCAPE_CHARACTER, 'U', '0', '0', '0', '0', 'z', 'z', 'z', 'z', 0 };
+	system_character_t path_oob_unicode[ 12 ]         = { LIBCPATH_SEPARATOR, ESCAPE_CHARACTER, 'U', '0', '0', '0', '0', '0', '0', '4', '1', 0 };
+	system_character_t path_bad_escape[ 4 ]           = { LIBCPATH_SEPARATOR, ESCAPE_CHARACTER, 'z', 0 };
+	system_character_t path_hex_7f[ 6 ]               = { LIBCPATH_SEPARATOR, ESCAPE_CHARACTER, 'x', '7', 'f', 0 };
+#if !defined( HAVE_WIDE_SYSTEM_CHARACTER )
+	system_character_t path_invalid_utf8[ 3 ]         = { LIBCPATH_SEPARATOR, (system_character_t) 0xff, 0 };
+#endif
 	libcerror_error_t *error                          = NULL;
 	system_character_t *file_entry_path               = NULL;
 	size_t file_entry_path_size                       = 0;
 	int result                                        = 0;
+
+#if defined( HAVE_FSFAT_TEST_MEMORY )
+	int number_of_malloc_fail_tests                   = 1;
+	int test_number                                   = 0;
+#endif
 
 	/* Test regular cases
 	 */
@@ -877,6 +1088,274 @@ int fsfat_test_tools_mount_path_string_copy_to_file_entry_path(
 
 	libcerror_error_free(
 	 &error );
+
+	/* Test valid 0x7f escaped character
+	 */
+	result = mount_path_string_copy_to_file_entry_path(
+	          path_hex_7f,
+	          5,
+	          &file_entry_path,
+	          &file_entry_path_size,
+	          &error );
+
+	FSFAT_TEST_ASSERT_EQUAL_INT(
+	 "result",
+	 result,
+	 1 );
+
+	FSFAT_TEST_ASSERT_IS_NOT_NULL(
+	 "file_entry_path",
+	 file_entry_path );
+
+	FSFAT_TEST_ASSERT_IS_NULL(
+	 "error",
+	 error );
+
+	memory_free(
+	 file_entry_path );
+
+	file_entry_path = NULL;
+
+	/* Test relative path and invalid escape sequences
+	 */
+	result = mount_path_string_copy_to_file_entry_path(
+	          path_relative,
+	          4,
+	          &file_entry_path,
+	          &file_entry_path_size,
+	          &error );
+
+	FSFAT_TEST_ASSERT_EQUAL_INT(
+	 "result",
+	 result,
+	 -1 );
+
+	FSFAT_TEST_ASSERT_IS_NOT_NULL(
+	 "error",
+	 error );
+
+	libcerror_error_free(
+	 &error );
+
+	result = mount_path_string_copy_to_file_entry_path(
+	          path_trailing_escape,
+	          2,
+	          &file_entry_path,
+	          &file_entry_path_size,
+	          &error );
+
+	FSFAT_TEST_ASSERT_EQUAL_INT(
+	 "result",
+	 result,
+	 -1 );
+
+	FSFAT_TEST_ASSERT_IS_NOT_NULL(
+	 "error",
+	 error );
+
+	libcerror_error_free(
+	 &error );
+
+	result = mount_path_string_copy_to_file_entry_path(
+	          path_short_hex,
+	          3,
+	          &file_entry_path,
+	          &file_entry_path_size,
+	          &error );
+
+	FSFAT_TEST_ASSERT_EQUAL_INT(
+	 "result",
+	 result,
+	 -1 );
+
+	FSFAT_TEST_ASSERT_IS_NOT_NULL(
+	 "error",
+	 error );
+
+	libcerror_error_free(
+	 &error );
+
+	result = mount_path_string_copy_to_file_entry_path(
+	          path_bad_hex,
+	          5,
+	          &file_entry_path,
+	          &file_entry_path_size,
+	          &error );
+
+	FSFAT_TEST_ASSERT_EQUAL_INT(
+	 "result",
+	 result,
+	 -1 );
+
+	FSFAT_TEST_ASSERT_IS_NOT_NULL(
+	 "error",
+	 error );
+
+	libcerror_error_free(
+	 &error );
+
+	result = mount_path_string_copy_to_file_entry_path(
+	          path_oob_hex,
+	          5,
+	          &file_entry_path,
+	          &file_entry_path_size,
+	          &error );
+
+	FSFAT_TEST_ASSERT_EQUAL_INT(
+	 "result",
+	 result,
+	 -1 );
+
+	FSFAT_TEST_ASSERT_IS_NOT_NULL(
+	 "error",
+	 error );
+
+	libcerror_error_free(
+	 &error );
+
+	result = mount_path_string_copy_to_file_entry_path(
+	          path_short_unicode,
+	          5,
+	          &file_entry_path,
+	          &file_entry_path_size,
+	          &error );
+
+	FSFAT_TEST_ASSERT_EQUAL_INT(
+	 "result",
+	 result,
+	 -1 );
+
+	FSFAT_TEST_ASSERT_IS_NOT_NULL(
+	 "error",
+	 error );
+
+	libcerror_error_free(
+	 &error );
+
+	result = mount_path_string_copy_to_file_entry_path(
+	          path_bad_unicode,
+	          11,
+	          &file_entry_path,
+	          &file_entry_path_size,
+	          &error );
+
+	FSFAT_TEST_ASSERT_EQUAL_INT(
+	 "result",
+	 result,
+	 -1 );
+
+	FSFAT_TEST_ASSERT_IS_NOT_NULL(
+	 "error",
+	 error );
+
+	libcerror_error_free(
+	 &error );
+
+	result = mount_path_string_copy_to_file_entry_path(
+	          path_oob_unicode,
+	          11,
+	          &file_entry_path,
+	          &file_entry_path_size,
+	          &error );
+
+	FSFAT_TEST_ASSERT_EQUAL_INT(
+	 "result",
+	 result,
+	 -1 );
+
+	FSFAT_TEST_ASSERT_IS_NOT_NULL(
+	 "error",
+	 error );
+
+	libcerror_error_free(
+	 &error );
+
+	result = mount_path_string_copy_to_file_entry_path(
+	          path_bad_escape,
+	          3,
+	          &file_entry_path,
+	          &file_entry_path_size,
+	          &error );
+
+	FSFAT_TEST_ASSERT_EQUAL_INT(
+	 "result",
+	 result,
+	 -1 );
+
+	FSFAT_TEST_ASSERT_IS_NOT_NULL(
+	 "error",
+	 error );
+
+	libcerror_error_free(
+	 &error );
+
+#if !defined( HAVE_WIDE_SYSTEM_CHARACTER )
+	result = mount_path_string_copy_to_file_entry_path(
+	          path_invalid_utf8,
+	          2,
+	          &file_entry_path,
+	          &file_entry_path_size,
+	          &error );
+
+	FSFAT_TEST_ASSERT_EQUAL_INT(
+	 "result",
+	 result,
+	 -1 );
+
+	FSFAT_TEST_ASSERT_IS_NOT_NULL(
+	 "error",
+	 error );
+
+	libcerror_error_free(
+	 &error );
+#endif /* !defined( HAVE_WIDE_SYSTEM_CHARACTER ) */
+
+#if defined( HAVE_FSFAT_TEST_MEMORY )
+	for( test_number = 0;
+	     test_number < number_of_malloc_fail_tests;
+	     test_number++ )
+	{
+		fsfat_test_malloc_attempts_before_fail = test_number;
+
+		result = mount_path_string_copy_to_file_entry_path(
+		          path1,
+		          5,
+		          &file_entry_path,
+		          &file_entry_path_size,
+		          &error );
+
+		if( fsfat_test_malloc_attempts_before_fail != -1 )
+		{
+			fsfat_test_malloc_attempts_before_fail = -1;
+
+			if( file_entry_path != NULL )
+			{
+				memory_free(
+				 file_entry_path );
+
+				file_entry_path = NULL;
+			}
+		}
+		else
+		{
+			FSFAT_TEST_ASSERT_EQUAL_INT(
+			 "result",
+			 result,
+			 -1 );
+
+			FSFAT_TEST_ASSERT_IS_NULL(
+			 "file_entry_path",
+			 file_entry_path );
+
+			FSFAT_TEST_ASSERT_IS_NOT_NULL(
+			 "error",
+			 error );
+
+			libcerror_error_free(
+			 &error );
+		}
+	}
+#endif /* defined( HAVE_FSFAT_TEST_MEMORY ) */
 
 	return( 1 );
 

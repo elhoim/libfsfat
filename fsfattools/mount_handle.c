@@ -744,7 +744,7 @@ int mount_handle_get_file_entry_by_path(
 	{
 		path_length--;
 	}
-	path_index = path_length;
+	path_index = path_length - 1;
 
 	while( path_index > 0 )
 	{

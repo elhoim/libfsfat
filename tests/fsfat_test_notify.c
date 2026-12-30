@@ -27,6 +27,7 @@
 #include <stdlib.h>
 #endif
 
+#include "fsfat_test_function_hooks.h"
 #include "fsfat_test_libcerror.h"
 #include "fsfat_test_libfsfat.h"
 #include "fsfat_test_macros.h"
@@ -70,10 +71,60 @@ int fsfat_test_notify_set_stream(
 	 "error",
 	 error );
 
+#if defined( FSFAT_TEST_FUNCTION_HOOKS )
 	/* Test error cases
 	 */
-	/* TODO test libcnotify_stream_set failure
+	result = libfsfat_notify_stream_open(
+	          "notify_stream.log",
+	          &error );
+
+	FSFAT_TEST_ASSERT_EQUAL_INT(
+	 "result",
+	 result,
+	 1 );
+
+	FSFAT_TEST_ASSERT_IS_NULL(
+	 "error",
+	 error );
+
+	fsfat_test_fclose_attempts_before_fail = 0;
+
+	result = libfsfat_notify_set_stream(
+	          NULL,
+	          &error );
+
+	if( fsfat_test_fclose_attempts_before_fail != -1 )
+	{
+		fsfat_test_fclose_attempts_before_fail = -1;
+	}
+	else
+	{
+		FSFAT_TEST_ASSERT_EQUAL_INT(
+		 "result",
+		 result,
+		 -1 );
+
+		FSFAT_TEST_ASSERT_IS_NOT_NULL(
+		 "error",
+		 error );
+
+		libcerror_error_free(
+		 &error );
+	}
+	/* Close the stream left open by the failed close attempt
 	 */
+	result = libfsfat_notify_stream_close(
+	          &error );
+
+	FSFAT_TEST_ASSERT_EQUAL_INT(
+	 "result",
+	 result,
+	 0 );
+
+	FSFAT_TEST_ASSERT_IS_NULL(
+	 "error",
+	 error );
+#endif /* defined( FSFAT_TEST_FUNCTION_HOOKS ) */
 
 	return( 1 );
 
@@ -176,10 +227,59 @@ int fsfat_test_notify_stream_close(
 	 "error",
 	 error );
 
+#if defined( FSFAT_TEST_FUNCTION_HOOKS )
 	/* Test error cases
 	 */
-	/* TODO test libcnotify_stream_close failure
+	result = libfsfat_notify_stream_open(
+	          "notify_stream.log",
+	          &error );
+
+	FSFAT_TEST_ASSERT_EQUAL_INT(
+	 "result",
+	 result,
+	 1 );
+
+	FSFAT_TEST_ASSERT_IS_NULL(
+	 "error",
+	 error );
+
+	fsfat_test_fclose_attempts_before_fail = 0;
+
+	result = libfsfat_notify_stream_close(
+	          &error );
+
+	if( fsfat_test_fclose_attempts_before_fail != -1 )
+	{
+		fsfat_test_fclose_attempts_before_fail = -1;
+	}
+	else
+	{
+		FSFAT_TEST_ASSERT_EQUAL_INT(
+		 "result",
+		 result,
+		 -1 );
+
+		FSFAT_TEST_ASSERT_IS_NOT_NULL(
+		 "error",
+		 error );
+
+		libcerror_error_free(
+		 &error );
+	}
+	/* Close the stream left open by the failed close attempt
 	 */
+	result = libfsfat_notify_stream_close(
+	          &error );
+
+	FSFAT_TEST_ASSERT_EQUAL_INT(
+	 "result",
+	 result,
+	 0 );
+
+	FSFAT_TEST_ASSERT_IS_NULL(
+	 "error",
+	 error );
+#endif /* defined( FSFAT_TEST_FUNCTION_HOOKS ) */
 
 	return( 1 );
 

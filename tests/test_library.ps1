@@ -1,6 +1,6 @@
 # Tests library functions and types.
 
-$LibraryTests = "allocation_table block_descriptor block_tree block_tree_node boot_record cluster_block_data date_time directory directory_entry error extent file_entry file_system io_handle name notify support volume"
+$LibraryTests = "allocation_table block_descriptor block_tree block_tree_node boot_record cluster_block_data date_time debug directory directory_entry error extent file_entry file_system io_handle name notify support volume"
 $LibraryTestsWithInput = "support volume"
 $OptionSets = "offset" -split " "
 

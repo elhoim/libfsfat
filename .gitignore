@@ -145,6 +145,7 @@ stamp-h[1-9]
 /tests/fsfat_test_boot_record
 /tests/fsfat_test_cluster_block_data
 /tests/fsfat_test_date_time
+/tests/fsfat_test_debug
 /tests/fsfat_test_directory
 /tests/fsfat_test_directory_entry
 /tests/fsfat_test_error
@@ -155,7 +156,11 @@ stamp-h[1-9]
 /tests/fsfat_test_name
 /tests/fsfat_test_notify
 /tests/fsfat_test_support
+/tests/fsfat_test_tools_getopt
 /tests/fsfat_test_tools_info_handle
+/tests/fsfat_test_tools_mount_file_entry
+/tests/fsfat_test_tools_mount_file_system
+/tests/fsfat_test_tools_mount_handle
 /tests/fsfat_test_tools_mount_path_string
 /tests/fsfat_test_tools_output
 /tests/fsfat_test_tools_signal

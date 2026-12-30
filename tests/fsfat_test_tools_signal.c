@@ -27,6 +27,7 @@
 #include <stdlib.h>
 #endif
 
+#include "fsfat_test_function_hooks.h"
 #include "fsfat_test_libcerror.h"
 #include "fsfat_test_macros.h"
 #include "fsfat_test_unused.h"
@@ -122,6 +123,35 @@ int fsfat_test_tools_signal_attach(
 	libcerror_error_free(
 	 &error );
 
+#if !defined( WINAPI ) && defined( FSFAT_TEST_FUNCTION_HOOKS )
+	/* Test error cases with the signal function failing
+	 */
+	fsfat_test_signal_attempts_before_fail = 0;
+
+	result = fsfattools_signal_attach(
+	          fsfat_test_tools_signal_handler_function,
+	          &error );
+
+	if( fsfat_test_signal_attempts_before_fail != -1 )
+	{
+		fsfat_test_signal_attempts_before_fail = -1;
+	}
+	else
+	{
+		FSFAT_TEST_ASSERT_EQUAL_INT(
+		 "result",
+		 result,
+		 -1 );
+
+		FSFAT_TEST_ASSERT_IS_NOT_NULL(
+		 "error",
+		 error );
+
+		libcerror_error_free(
+		 &error );
+	}
+#endif /* !defined( WINAPI ) && defined( FSFAT_TEST_FUNCTION_HOOKS ) */
+
 	return( 1 );
 
 on_error:
@@ -155,6 +185,47 @@ int fsfat_test_tools_signal_detach(
 	FSFAT_TEST_ASSERT_IS_NULL(
 	 "error",
 	 error );
+
+#if !defined( WINAPI ) && defined( FSFAT_TEST_FUNCTION_HOOKS )
+	/* Test error cases with the signal function failing
+	 */
+	fsfat_test_signal_attempts_before_fail = 0;
+
+	result = fsfattools_signal_detach(
+	          &error );
+
+	if( fsfat_test_signal_attempts_before_fail != -1 )
+	{
+		fsfat_test_signal_attempts_before_fail = -1;
+	}
+	else
+	{
+		FSFAT_TEST_ASSERT_EQUAL_INT(
+		 "result",
+		 result,
+		 -1 );
+
+		FSFAT_TEST_ASSERT_IS_NOT_NULL(
+		 "error",
+		 error );
+
+		libcerror_error_free(
+		 &error );
+	}
+	/* Restore the default signal handler
+	 */
+	result = fsfattools_signal_detach(
+	          &error );
+
+	FSFAT_TEST_ASSERT_EQUAL_INT(
+	 "result",
+	 result,
+	 1 );
+
+	FSFAT_TEST_ASSERT_IS_NULL(
+	 "error",
+	 error );
+#endif /* !defined( WINAPI ) && defined( FSFAT_TEST_FUNCTION_HOOKS ) */
 
 	return( 1 );
 

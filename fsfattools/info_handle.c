@@ -1199,6 +1199,7 @@ int info_handle_file_entry_value_with_name_fprint(
 	uint64_t file_entry_identifier = 0;
 	uint64_t modification_time     = 0;
 	uint16_t file_attribute_flags  = 0;
+	int is_directory               = 0;
 	int result                     = 0;
 
 	if( info_handle == NULL )
@@ -1274,10 +1275,12 @@ int info_handle_file_entry_value_with_name_fprint(
 
 		return( -1 );
 	}
-	if( libfsfat_file_entry_get_file_attribute_flags(
-	     file_entry,
-	     &file_attribute_flags,
-	     error ) == -1 )
+	result = libfsfat_file_entry_get_file_attribute_flags(
+	          file_entry,
+	          &file_attribute_flags,
+	          error );
+
+	if( result == -1 )
 	{
 		libcerror_error_set(
 		 error,
@@ -1287,6 +1290,11 @@ int info_handle_file_entry_value_with_name_fprint(
 		 function );
 
 		return( -1 );
+	}
+	else if( ( result == 0 )
+	      || ( ( file_attribute_flags & LIBFSFAT_FILE_ATTRIBUTE_FLAG_DIRECTORY ) != 0 ) )
+	{
+		is_directory = 1;
 	}
 	if( libfsfat_file_entry_get_size(
 	     file_entry,
@@ -1308,8 +1316,8 @@ int info_handle_file_entry_value_with_name_fprint(
 		{
 			md5_string[ 1 ] = 0;
 		}
-		else if( ( ( file_attribute_flags & LIBFSFAT_FILE_ATTRIBUTE_FLAG_VOLUME_LABEL ) == 0 )
-		      && ( ( file_attribute_flags & LIBFSFAT_FILE_ATTRIBUTE_FLAG_DIRECTORY ) == 0 )
+		else if( ( is_directory == 0 )
+		      && ( ( file_attribute_flags & LIBFSFAT_FILE_ATTRIBUTE_FLAG_VOLUME_LABEL ) == 0 )
 		      && ( ( file_attribute_flags & LIBFSFAT_FILE_ATTRIBUTE_FLAG_DEVICE ) == 0 ) )
 		{
 			if( info_handle_file_entry_calculate_md5(
@@ -1329,7 +1337,7 @@ int info_handle_file_entry_value_with_name_fprint(
 				return( -1 );
 			}
 		}
-		if( ( file_attribute_flags & LIBFSFAT_FILE_ATTRIBUTE_FLAG_DIRECTORY ) != 0 )
+		if( is_directory != 0 )
 		{
 			file_mode_string[ 0 ] = 'd';
 		}

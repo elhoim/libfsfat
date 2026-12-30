@@ -45,6 +45,7 @@ check_PROGRAMS = \
 	fsfat_test_boot_record \
 	fsfat_test_cluster_block_data \
 	fsfat_test_date_time \
+	fsfat_test_debug \
 	fsfat_test_directory \
 	fsfat_test_directory_entry \
 	fsfat_test_error \
@@ -55,7 +56,11 @@ check_PROGRAMS = \
 	fsfat_test_name \
 	fsfat_test_notify \
 	fsfat_test_support \
+	fsfat_test_tools_getopt \
 	fsfat_test_tools_info_handle \
+	fsfat_test_tools_mount_file_entry \
+	fsfat_test_tools_mount_file_system \
+	fsfat_test_tools_mount_handle \
 	fsfat_test_tools_mount_path_string \
 	fsfat_test_tools_output \
 	fsfat_test_tools_signal \
@@ -171,6 +176,27 @@ fsfat_test_date_time_SOURCES = \
 	fsfat_test_unused.h
 
 fsfat_test_date_time_LDADD = \
+	../libfsfat/libfsfat.la \
+	@LIBCERROR_LIBADD@
+
+fsfat_test_debug_SOURCES = \
+	fsfat_test_debug.c \
+	fsfat_test_libbfio.h \
+	fsfat_test_libcerror.h \
+	fsfat_test_libfsfat.h \
+	fsfat_test_macros.h \
+	fsfat_test_unused.h
+
+fsfat_test_debug_LDADD = \
+	@LIBFDATETIME_LIBADD@ \
+	@LIBBFIO_LIBADD@ \
+	@LIBCPATH_LIBADD@ \
+	@LIBCFILE_LIBADD@ \
+	@LIBUNA_LIBADD@ \
+	@LIBCSPLIT_LIBADD@ \
+	@LIBCNOTIFY_LIBADD@ \
+	@LIBCLOCALE_LIBADD@ \
+	@LIBCDATA_LIBADD@ \
 	../libfsfat/libfsfat.la \
 	@LIBCERROR_LIBADD@
 
@@ -310,6 +336,7 @@ fsfat_test_name_LDADD = \
 	@LIBCERROR_LIBADD@
 
 fsfat_test_notify_SOURCES = \
+	fsfat_test_function_hooks.c fsfat_test_function_hooks.h \
 	fsfat_test_libcerror.h \
 	fsfat_test_libfsfat.h \
 	fsfat_test_macros.h \
@@ -318,7 +345,8 @@ fsfat_test_notify_SOURCES = \
 
 fsfat_test_notify_LDADD = \
 	../libfsfat/libfsfat.la \
-	@LIBCERROR_LIBADD@
+	@LIBCERROR_LIBADD@ \
+	@LIBDL_LIBADD@
 
 fsfat_test_support_SOURCES = \
 	fsfat_test_functions.c fsfat_test_functions.h \
@@ -346,9 +374,21 @@ fsfat_test_support_LDADD = \
 	../libfsfat/libfsfat.la \
 	@LIBCERROR_LIBADD@
 
+fsfat_test_tools_getopt_SOURCES = \
+	../fsfattools/fsfattools_getopt.c ../fsfattools/fsfattools_getopt.h \
+	fsfat_test_macros.h \
+	fsfat_test_tools_getopt.c \
+	fsfat_test_unused.h
+
+fsfat_test_tools_getopt_LDADD = \
+	@LIBCNOTIFY_LIBADD@ \
+	../libfsfat/libfsfat.la \
+	@LIBCERROR_LIBADD@
+
 fsfat_test_tools_info_handle_SOURCES = \
 	../fsfattools/digest_hash.c ../fsfattools/digest_hash.h \
 	../fsfattools/info_handle.c ../fsfattools/info_handle.h \
+	fsfat_test_function_hooks.c fsfat_test_function_hooks.h \
 	fsfat_test_libcerror.h \
 	fsfat_test_macros.h \
 	fsfat_test_memory.c fsfat_test_memory.h \
@@ -372,11 +412,86 @@ fsfat_test_tools_info_handle_LDADD = \
 	@LIBCRYPTO_LIBADD@ \
 	@LIBDL_LIBADD@
 
+fsfat_test_tools_mount_file_entry_SOURCES = \
+	../fsfattools/mount_file_entry.c ../fsfattools/mount_file_entry.h \
+	../fsfattools/mount_file_system.c ../fsfattools/mount_file_system.h \
+	../fsfattools/mount_path_string.c ../fsfattools/mount_path_string.h \
+	fsfat_test_functions.c fsfat_test_functions.h \
+	fsfat_test_libbfio.h \
+	fsfat_test_libcerror.h \
+	fsfat_test_libfsfat.h \
+	fsfat_test_macros.h \
+	fsfat_test_memory.c fsfat_test_memory.h \
+	fsfat_test_tools_mount_file_entry.c \
+	fsfat_test_unused.h
+
+fsfat_test_tools_mount_file_entry_LDADD = \
+	@LIBBFIO_LIBADD@ \
+	@LIBCPATH_LIBADD@ \
+	@LIBCFILE_LIBADD@ \
+	@LIBUNA_LIBADD@ \
+	@LIBCSPLIT_LIBADD@ \
+	@LIBCNOTIFY_LIBADD@ \
+	@LIBCLOCALE_LIBADD@ \
+	@LIBCDATA_LIBADD@ \
+	../libfsfat/libfsfat.la \
+	@LIBCERROR_LIBADD@
+
+fsfat_test_tools_mount_file_system_SOURCES = \
+	../fsfattools/mount_file_system.c ../fsfattools/mount_file_system.h \
+	../fsfattools/mount_path_string.c ../fsfattools/mount_path_string.h \
+	fsfat_test_functions.c fsfat_test_functions.h \
+	fsfat_test_libbfio.h \
+	fsfat_test_libcerror.h \
+	fsfat_test_libcpath.h \
+	fsfat_test_libfsfat.h \
+	fsfat_test_macros.h \
+	fsfat_test_memory.c fsfat_test_memory.h \
+	fsfat_test_tools_mount_file_system.c \
+	fsfat_test_unused.h
+
+fsfat_test_tools_mount_file_system_LDADD = \
+	@LIBBFIO_LIBADD@ \
+	@LIBCPATH_LIBADD@ \
+	@LIBCFILE_LIBADD@ \
+	@LIBUNA_LIBADD@ \
+	@LIBCSPLIT_LIBADD@ \
+	@LIBCNOTIFY_LIBADD@ \
+	@LIBCLOCALE_LIBADD@ \
+	@LIBCDATA_LIBADD@ \
+	../libfsfat/libfsfat.la \
+	@LIBCERROR_LIBADD@
+
+fsfat_test_tools_mount_handle_SOURCES = \
+	../fsfattools/mount_file_entry.c ../fsfattools/mount_file_entry.h \
+	../fsfattools/mount_file_system.c ../fsfattools/mount_file_system.h \
+	../fsfattools/mount_handle.c ../fsfattools/mount_handle.h \
+	../fsfattools/mount_path_string.c ../fsfattools/mount_path_string.h \
+	fsfat_test_libcerror.h \
+	fsfat_test_libcpath.h \
+	fsfat_test_macros.h \
+	fsfat_test_memory.c fsfat_test_memory.h \
+	fsfat_test_tools_mount_handle.c \
+	fsfat_test_unused.h
+
+fsfat_test_tools_mount_handle_LDADD = \
+	@LIBBFIO_LIBADD@ \
+	@LIBCPATH_LIBADD@ \
+	@LIBCFILE_LIBADD@ \
+	@LIBUNA_LIBADD@ \
+	@LIBCSPLIT_LIBADD@ \
+	@LIBCNOTIFY_LIBADD@ \
+	@LIBCLOCALE_LIBADD@ \
+	@LIBCDATA_LIBADD@ \
+	../libfsfat/libfsfat.la \
+	@LIBCERROR_LIBADD@
+
 fsfat_test_tools_mount_path_string_SOURCES = \
 	../fsfattools/mount_path_string.c ../fsfattools/mount_path_string.h \
 	fsfat_test_libcerror.h \
 	fsfat_test_libcpath.h \
 	fsfat_test_macros.h \
+	fsfat_test_memory.c fsfat_test_memory.h \
 	fsfat_test_tools_mount_path_string.c \
 	fsfat_test_unused.h
 
@@ -399,6 +514,7 @@ fsfat_test_tools_output_LDADD = \
 
 fsfat_test_tools_signal_SOURCES = \
 	../fsfattools/fsfattools_signal.c ../fsfattools/fsfattools_signal.h \
+	fsfat_test_function_hooks.c fsfat_test_function_hooks.h \
 	fsfat_test_libcerror.h \
 	fsfat_test_macros.h \
 	fsfat_test_tools_signal.c \
@@ -406,7 +522,8 @@ fsfat_test_tools_signal_SOURCES = \
 
 fsfat_test_tools_signal_LDADD = \
 	../libfsfat/libfsfat.la \
-	@LIBCERROR_LIBADD@
+	@LIBCERROR_LIBADD@ \
+	@LIBDL_LIBADD@
 
 fsfat_test_volume_SOURCES = \
 	fsfat_test_extern.h \
