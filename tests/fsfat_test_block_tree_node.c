@@ -35,6 +35,7 @@
 
 #include "../libfsfat/libfsfat_block_descriptor.h"
 #include "../libfsfat/libfsfat_block_tree_node.h"
+#include "../libfsfat/libfsfat_libcdata.h"
 
 #if defined( __GNUC__ ) && !defined( LIBFSFAT_DLL_IMPORT )
 
@@ -1015,6 +1016,390 @@ on_error:
 	return( 0 );
 }
 
+/* Value free function that always fails
+ * Returns -1
+ */
+static int fsfat_test_block_tree_node_failing_value_free(
+            intptr_t **value,
+            libcerror_error_t **error )
+{
+	static char *function = "fsfat_test_block_tree_node_failing_value_free";
+
+	*value = NULL;
+
+	libcerror_error_set(
+	 error,
+	 LIBCERROR_ERROR_DOMAIN_RUNTIME,
+	 LIBCERROR_RUNTIME_ERROR_FINALIZE_FAILED,
+	 "%s: unable to free value.",
+	 function );
+
+	return( -1 );
+}
+
+/* Tests the libfsfat_block_tree_node functions with a value free function that fails
+ * and with sub node and leaf value indexes that exceed INT_MAX, where an index of
+ * 2^32 would be 0 if truncated to an int
+ * Returns 1 if successful or 0 if not
+ */
+int fsfat_test_block_tree_node_limits(
+     void )
+{
+	libcerror_error_t *error                      = NULL;
+	libfsfat_block_descriptor_t *block_descriptor = NULL;
+	libfsfat_block_tree_node_t *block_tree_node   = NULL;
+	libfsfat_block_tree_node_t *sub_node          = NULL;
+	off64_t block_offset                          = 0;
+	int result                                    = 0;
+	int test_number                               = 0;
+
+	/* A branch node that covers sub nodes of 1 byte
+	 */
+	result = libfsfat_block_tree_node_initialize(
+	          &block_tree_node,
+	          0,
+	          4096,
+	          512,
+	          &error );
+
+	FSFAT_TEST_ASSERT_EQUAL_INT(
+	 "result",
+	 result,
+	 1 );
+
+	block_tree_node->sub_node_size = 1;
+	block_tree_node->end_offset    = ( (off64_t) 1 << 32 ) + 16;
+
+	/* Test cases: get and set of a sub node and of a leaf value
+	 */
+	for( test_number = 0;
+	     test_number < 4;
+	     test_number++ )
+	{
+		block_tree_node->is_leaf_node = (uint8_t) ( test_number >= 2 );
+
+		switch( test_number )
+		{
+			case 0:
+				result = libfsfat_block_tree_node_get_sub_node_at_offset(
+				          block_tree_node,
+				          (off64_t) 1 << 32,
+				          &sub_node,
+				          &error );
+				break;
+
+			case 1:
+				result = libfsfat_block_tree_node_set_sub_node_at_offset(
+				          block_tree_node,
+				          (off64_t) 1 << 32,
+				          block_tree_node,
+				          &error );
+				break;
+
+			case 2:
+				result = libfsfat_block_tree_node_get_leaf_value_at_offset(
+				          block_tree_node,
+				          (off64_t) 1 << 32,
+				          &block_descriptor,
+				          &block_offset,
+				          &error );
+				break;
+
+			default:
+				result = libfsfat_block_tree_node_set_leaf_value_at_offset(
+				          block_tree_node,
+				          (off64_t) 1 << 32,
+				          (libfsfat_block_descriptor_t *) block_tree_node,
+				          &error );
+				break;
+		}
+		FSFAT_TEST_ASSERT_EQUAL_INT(
+		 "result",
+		 result,
+		 -1 );
+
+		FSFAT_TEST_ASSERT_IS_NOT_NULL(
+		 "error",
+		 error );
+
+		libcerror_error_free(
+		 &error );
+
+		FSFAT_TEST_ASSERT_IS_NULL(
+		 "sub_node",
+		 sub_node );
+
+		FSFAT_TEST_ASSERT_IS_NULL(
+		 "block_descriptor",
+		 block_descriptor );
+	}
+	/* Test leaf value and sub node indexes beyond the entries of the array
+	 */
+	block_tree_node->sub_node_size = 1;
+	block_tree_node->end_offset    = 4096;
+
+	result = libfsfat_block_descriptor_initialize(
+	          &block_descriptor,
+	          &error );
+
+	FSFAT_TEST_ASSERT_EQUAL_INT(
+	 "result",
+	 result,
+	 1 );
+
+	for( test_number = 0;
+	     test_number < 2;
+	     test_number++ )
+	{
+		block_tree_node->is_leaf_node = (uint8_t) test_number;
+
+		if( test_number == 0 )
+		{
+			result = libfsfat_block_tree_node_set_sub_node_at_offset(
+			          block_tree_node,
+			          1000,
+			          block_tree_node,
+			          &error );
+		}
+		else
+		{
+			result = libfsfat_block_tree_node_set_leaf_value_at_offset(
+			          block_tree_node,
+			          1000,
+			          block_descriptor,
+			          &error );
+		}
+		FSFAT_TEST_ASSERT_EQUAL_INT(
+		 "result",
+		 result,
+		 -1 );
+
+		FSFAT_TEST_ASSERT_IS_NOT_NULL(
+		 "error",
+		 error );
+
+		libcerror_error_free(
+		 &error );
+	}
+	result = libfsfat_block_descriptor_free(
+	          &block_descriptor,
+	          &error );
+
+	FSFAT_TEST_ASSERT_EQUAL_INT(
+	 "result",
+	 result,
+	 1 );
+
+	/* Test free of a node that is marked as a branch node while its array has less entries
+	 * than the number of sub nodes
+	 */
+	result = libcdata_array_resize(
+	          block_tree_node->sub_nodes_array,
+	          4,
+	          NULL,
+	          &error );
+
+	FSFAT_TEST_ASSERT_EQUAL_INT(
+	 "result",
+	 result,
+	 1 );
+
+	block_tree_node->is_leaf_node = 0;
+
+	result = libfsfat_block_tree_node_free(
+	          &block_tree_node,
+	          NULL,
+	          &error );
+
+	FSFAT_TEST_ASSERT_EQUAL_INT(
+	 "result",
+	 result,
+	 -1 );
+
+	FSFAT_TEST_ASSERT_IS_NULL(
+	 "block_tree_node",
+	 block_tree_node );
+
+	libcerror_error_free(
+	 &error );
+
+	result = libfsfat_block_tree_node_initialize(
+	          &block_tree_node,
+	          0,
+	          4096,
+	          512,
+	          &error );
+
+	FSFAT_TEST_ASSERT_EQUAL_INT(
+	 "result",
+	 result,
+	 1 );
+
+	/* Test free of a leaf node with a value of which the free fails
+	 */
+	block_tree_node->sub_node_size = 512;
+	block_tree_node->end_offset    = 4096;
+	block_tree_node->is_leaf_node  = 1;
+
+	result = libfsfat_block_descriptor_initialize(
+	          &block_descriptor,
+	          &error );
+
+	FSFAT_TEST_ASSERT_EQUAL_INT(
+	 "result",
+	 result,
+	 1 );
+
+	result = libfsfat_block_tree_node_set_leaf_value_at_offset(
+	          block_tree_node,
+	          0,
+	          block_descriptor,
+	          &error );
+
+	FSFAT_TEST_ASSERT_EQUAL_INT(
+	 "result",
+	 result,
+	 1 );
+
+	/* The value free function does not free the block descriptor, which is freed separately
+	 */
+	result = libfsfat_block_tree_node_free(
+	          &block_tree_node,
+	          &fsfat_test_block_tree_node_failing_value_free,
+	          &error );
+
+	FSFAT_TEST_ASSERT_EQUAL_INT(
+	 "result",
+	 result,
+	 -1 );
+
+	FSFAT_TEST_ASSERT_IS_NULL(
+	 "block_tree_node",
+	 block_tree_node );
+
+	libcerror_error_free(
+	 &error );
+
+	/* Test free of a branch node with a sub node of which the free fails
+	 */
+	result = libfsfat_block_tree_node_initialize(
+	          &block_tree_node,
+	          0,
+	          1024 * 1024,
+	          512,
+	          &error );
+
+	FSFAT_TEST_ASSERT_EQUAL_INT(
+	 "result",
+	 result,
+	 1 );
+
+	FSFAT_TEST_ASSERT_EQUAL_UINT8(
+	 "block_tree_node->is_leaf_node",
+	 block_tree_node->is_leaf_node,
+	 0 );
+
+	result = libfsfat_block_tree_node_initialize(
+	          &sub_node,
+	          0,
+	          block_tree_node->sub_node_size,
+	          512,
+	          &error );
+
+	FSFAT_TEST_ASSERT_EQUAL_INT(
+	 "result",
+	 result,
+	 1 );
+
+	sub_node->is_leaf_node = 1;
+
+	result = libfsfat_block_tree_node_set_leaf_value_at_offset(
+	          sub_node,
+	          0,
+	          block_descriptor,
+	          &error );
+
+	FSFAT_TEST_ASSERT_EQUAL_INT(
+	 "result",
+	 result,
+	 1 );
+
+	result = libfsfat_block_tree_node_set_sub_node_at_offset(
+	          block_tree_node,
+	          0,
+	          sub_node,
+	          &error );
+
+	FSFAT_TEST_ASSERT_EQUAL_INT(
+	 "result",
+	 result,
+	 1 );
+
+	/* The sub node is freed with the branch node
+	 */
+	sub_node = NULL;
+
+	result = libfsfat_block_tree_node_free(
+	          &block_tree_node,
+	          &fsfat_test_block_tree_node_failing_value_free,
+	          &error );
+
+	FSFAT_TEST_ASSERT_EQUAL_INT(
+	 "result",
+	 result,
+	 -1 );
+
+	FSFAT_TEST_ASSERT_IS_NULL(
+	 "block_tree_node",
+	 block_tree_node );
+
+	libcerror_error_free(
+	 &error );
+
+	result = libfsfat_block_descriptor_free(
+	          &block_descriptor,
+	          &error );
+
+	FSFAT_TEST_ASSERT_EQUAL_INT(
+	 "result",
+	 result,
+	 1 );
+
+	return( 1 );
+
+on_error:
+	if( error != NULL )
+	{
+		libcerror_error_free(
+		 &error );
+	}
+	if( block_tree_node != NULL )
+	{
+		/* Prevent the entries of the sub nodes array from being freed as sub nodes
+		 */
+		block_tree_node->is_leaf_node = 1;
+
+		libfsfat_block_tree_node_free(
+		 &block_tree_node,
+		 NULL,
+		 NULL );
+	}
+	if( sub_node != NULL )
+	{
+		libfsfat_block_tree_node_free(
+		 &sub_node,
+		 NULL,
+		 NULL );
+	}
+	if( block_descriptor != NULL )
+	{
+		libfsfat_block_descriptor_free(
+		 &block_descriptor,
+		 NULL );
+	}
+	return( 0 );
+}
+
 #endif /* defined( __GNUC__ ) && !defined( LIBFSFAT_DLL_IMPORT ) */
 
 /* The main program
@@ -1049,6 +1434,10 @@ int main(
 	FSFAT_TEST_RUN(
 	 "libfsfat_block_tree_node_leaf_value_at_offset",
 	 fsfat_test_block_tree_node_leaf_value_at_offset );
+
+	FSFAT_TEST_RUN(
+	 "libfsfat_block_tree_node_limits",
+	 fsfat_test_block_tree_node_limits );
 
 #endif /* defined( __GNUC__ ) && !defined( LIBFSFAT_DLL_IMPORT ) */
 

@@ -168,6 +168,32 @@ int fsfat_test_tools_getopt_get_options_string(
 	 result,
 	 -1 );
 
+	/* Test with an options string that has no room for the argument separator of the first option
+	 */
+	result = fsfattools_getopt_get_options_string(
+	          fsfat_test_tools_getopt_options,
+	          8,
+	          options_string,
+	          1 );
+
+	FSFAT_TEST_ASSERT_EQUAL_INT(
+	 "result",
+	 result,
+	 -1 );
+
+	/* Test with an options string that has no room for the end of string character
+	 */
+	result = fsfattools_getopt_get_options_string(
+	          fsfat_test_tools_getopt_options,
+	          8,
+	          options_string,
+	          10 );
+
+	FSFAT_TEST_ASSERT_EQUAL_INT(
+	 "result",
+	 result,
+	 -1 );
+
 	return( 1 );
 
 on_error:

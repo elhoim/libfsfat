@@ -576,6 +576,7 @@ int fsfat_test_tools_mount_file_entry_getters_and_read(
 	int result                                 = 0;
 
 #if defined( HAVE_FSFAT_TEST_MEMORY )
+	int number_of_failures                     = 0;
 	int test_number                            = 0;
 #endif
 
@@ -1508,6 +1509,56 @@ int fsfat_test_tools_mount_file_entry_getters_and_read(
 			 &error );
 		}
 	}
+
+	/* Fail the last 2 allocations, which are those of the mount file entry and its name
+	 */
+	for( test_number = 63;
+	     ( test_number >= 0 ) && ( number_of_failures < 2 );
+	     test_number-- )
+	{
+		fsfat_test_malloc_attempts_before_fail = test_number;
+
+		result = mount_file_entry_get_sub_file_entry_by_index(
+		          root_entry,
+		          0,
+		          &sub_file_entry,
+		          &error );
+
+		if( fsfat_test_malloc_attempts_before_fail != -1 )
+		{
+			fsfat_test_malloc_attempts_before_fail = -1;
+
+			if( sub_file_entry != NULL )
+			{
+				mount_file_entry_free(
+				 &sub_file_entry,
+				 NULL );
+			}
+			continue;
+		}
+		number_of_failures++;
+
+		FSFAT_TEST_ASSERT_EQUAL_INT(
+		 "result",
+		 result,
+		 -1 );
+
+		FSFAT_TEST_ASSERT_IS_NULL(
+		 "sub_file_entry",
+		 sub_file_entry );
+
+		FSFAT_TEST_ASSERT_IS_NOT_NULL(
+		 "error",
+		 error );
+
+		libcerror_error_free(
+		 &error );
+	}
+	FSFAT_TEST_ASSERT_EQUAL_INT(
+	 "number_of_failures",
+	 number_of_failures,
+	 2 );
+
 #endif /* defined( HAVE_FSFAT_TEST_MEMORY ) */
 
 	/* Test read_buffer_at_offset and get_size

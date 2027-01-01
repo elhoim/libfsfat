@@ -21,6 +21,7 @@
 
 #include <common.h>
 #include <memory.h>
+#include <narrow_string.h>
 #include <types.h>
 
 #if defined( HAVE_STDLIB_H ) || defined( WINAPI )
@@ -1373,6 +1374,184 @@ on_error:
 	return( 0 );
 }
 
+#if !defined( HAVE_WIDE_SYSTEM_CHARACTER )
+
+/* Tests escaping and unescaping of Unicode characters that cannot be used in a mount path
+ * Returns 1 if successful or 0 if not
+ */
+int fsfat_test_tools_mount_path_string_escaped_unicode_characters(
+     void )
+{
+	/* The UTF-8 encoded characters: U+2029, U+E000, U+F8FF, U+FDD0, U+FFFE, U+F0000,
+	 * U+FFFFD, U+100000 and U+10FFFD
+	 */
+	const char *characters[ 9 ] = {
+		"\xe2\x80\xa9", "\xee\x80\x80", "\xef\xa3\xbf", "\xef\xb7\x90", "\xef\xbf\xbe",
+		"\xf3\xb0\x80\x80", "\xf3\xbf\xbf\xbd", "\xf4\x80\x80\x80", "\xf4\x8f\xbf\xbd" };
+
+	const char *escaped_values[ 9 ] = {
+		"00002029", "0000e000", "0000f8ff", "0000fdd0", "0000fffe",
+		"000f0000", "000ffffd", "00100000", "0010fffd" };
+
+	char absolute_path[ 16 ];
+	char expected_path[ 16 ];
+
+	libcerror_error_t *error    = NULL;
+	char *file_entry_path       = NULL;
+	char *path                  = NULL;
+	size_t character_length     = 0;
+	size_t file_entry_path_size = 0;
+	size_t path_size            = 0;
+	int result                  = 0;
+	int test_number             = 0;
+
+	for( test_number = 0;
+	     test_number < 9;
+	     test_number++ )
+	{
+		character_length = narrow_string_length(
+		                    characters[ test_number ] );
+
+		expected_path[ 0 ] = (char) ESCAPE_CHARACTER;
+		expected_path[ 1 ] = 'U';
+
+		narrow_string_copy(
+		 &( expected_path[ 2 ] ),
+		 escaped_values[ test_number ],
+		 9 );
+
+		result = mount_path_string_copy_from_file_entry_path(
+		          &path,
+		          &path_size,
+		          characters[ test_number ],
+		          character_length,
+		          &error );
+
+		FSFAT_TEST_ASSERT_EQUAL_INT(
+		 "result",
+		 result,
+		 1 );
+
+		FSFAT_TEST_ASSERT_IS_NULL(
+		 "error",
+		 error );
+
+		result = narrow_string_compare(
+		          path,
+		          expected_path,
+		          11 );
+
+		FSFAT_TEST_ASSERT_EQUAL_INT(
+		 "result",
+		 result,
+		 0 );
+
+		/* A mount path must be absolute
+		 */
+		absolute_path[ 0 ] = (char) LIBCPATH_SEPARATOR;
+
+		narrow_string_copy(
+		 &( absolute_path[ 1 ] ),
+		 expected_path,
+		 11 );
+
+		result = mount_path_string_copy_to_file_entry_path(
+		          absolute_path,
+		          11,
+		          &file_entry_path,
+		          &file_entry_path_size,
+		          &error );
+
+		FSFAT_TEST_ASSERT_EQUAL_INT(
+		 "result",
+		 result,
+		 1 );
+
+		FSFAT_TEST_ASSERT_IS_NULL(
+		 "error",
+		 error );
+
+		FSFAT_TEST_ASSERT_EQUAL_INT(
+		 "file_entry_path[ 0 ]",
+		 (int) file_entry_path[ 0 ],
+		 (int) LIBFSFAT_SEPARATOR );
+
+		result = narrow_string_compare(
+		          &( file_entry_path[ 1 ] ),
+		          characters[ test_number ],
+		          character_length + 1 );
+
+		FSFAT_TEST_ASSERT_EQUAL_INT(
+		 "result",
+		 result,
+		 0 );
+
+		memory_free(
+		 file_entry_path );
+
+		file_entry_path = NULL;
+
+		memory_free(
+		 path );
+
+		path = NULL;
+	}
+	/* An escaped character above U+10FFFF has no UTF-8 representation
+	 */
+	absolute_path[ 0 ] = (char) LIBCPATH_SEPARATOR;
+	absolute_path[ 1 ] = (char) ESCAPE_CHARACTER;
+
+	narrow_string_copy(
+	 &( absolute_path[ 2 ] ),
+	 "U00110000",
+	 10 );
+
+	result = mount_path_string_copy_to_file_entry_path(
+	          absolute_path,
+	          11,
+	          &file_entry_path,
+	          &file_entry_path_size,
+	          &error );
+
+	FSFAT_TEST_ASSERT_EQUAL_INT(
+	 "result",
+	 result,
+	 -1 );
+
+	FSFAT_TEST_ASSERT_IS_NULL(
+	 "file_entry_path",
+	 file_entry_path );
+
+	FSFAT_TEST_ASSERT_IS_NOT_NULL(
+	 "error",
+	 error );
+
+	libcerror_error_free(
+	 &error );
+
+	return( 1 );
+
+on_error:
+	if( error != NULL )
+	{
+		libcerror_error_free(
+		 &error );
+	}
+	if( file_entry_path != NULL )
+	{
+		memory_free(
+		 file_entry_path );
+	}
+	if( path != NULL )
+	{
+		memory_free(
+		 path );
+	}
+	return( 0 );
+}
+
+#endif /* !defined( HAVE_WIDE_SYSTEM_CHARACTER ) */
+
 /* The main program
  */
 #if defined( HAVE_WIDE_SYSTEM_CHARACTER )
@@ -1399,6 +1578,14 @@ int main(
 	FSFAT_TEST_RUN(
 	 "mount_path_string_copy_to_file_entry_path",
 	 fsfat_test_tools_mount_path_string_copy_to_file_entry_path )
+
+#if !defined( HAVE_WIDE_SYSTEM_CHARACTER )
+
+	FSFAT_TEST_RUN(
+	 "mount_path_string_escaped_unicode_characters",
+	 fsfat_test_tools_mount_path_string_escaped_unicode_characters );
+
+#endif /* !defined( HAVE_WIDE_SYSTEM_CHARACTER ) */
 
 	return( EXIT_SUCCESS );
 

@@ -16,6 +16,7 @@ MSVSCPP_FILES = \
 	fsfat_test_name/fsfat_test_name.vcproj \
 	fsfat_test_notify/fsfat_test_notify.vcproj \
 	fsfat_test_support/fsfat_test_support.vcproj \
+	fsfat_test_tools_fsfatinfo/fsfat_test_tools_fsfatinfo.vcproj \
 	fsfat_test_tools_info_handle/fsfat_test_tools_info_handle.vcproj \
 	fsfat_test_tools_mount_path_string/fsfat_test_tools_mount_path_string.vcproj \
 	fsfat_test_tools_output/fsfat_test_tools_output.vcproj \

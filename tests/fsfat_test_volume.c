@@ -3120,6 +3120,795 @@ int fsfat_test_volume_build_fat12_image(
 	return( 1 );
 }
 
+/* Runs one of the volume operations and frees the output
+ * Returns 1 if successful, -1 on error or -2 if the output of a failed operation was set
+ */
+static int fsfat_test_volume_run_operation(
+            int operation,
+            libfsfat_volume_t *volume,
+            libbfio_handle_t *file_io_handle,
+            libcerror_error_t **error )
+{
+	uint8_t utf8_string[ 32 ];
+	uint16_t utf16_string[ 32 ];
+	uint16_t utf16_path[ 10 ]         = { '\\', 'H', 'E', 'L', 'L', 'O', '.', 'T', 'X', 'T' };
+
+	libfsfat_file_entry_t *file_entry = NULL;
+	size_t string_size                = 0;
+	int result                        = 0;
+
+	switch( operation )
+	{
+		case 0:
+			result = libfsfat_volume_open_file_io_handle(
+			          volume,
+			          file_io_handle,
+			          LIBFSFAT_OPEN_READ,
+			          error );
+			break;
+
+		case 1:
+			result = libfsfat_volume_get_root_directory(
+			          volume,
+			          &file_entry,
+			          error );
+			break;
+
+		case 2:
+			result = libfsfat_volume_get_file_entry_by_identifier(
+			          volume,
+			          1056,
+			          &file_entry,
+			          error );
+			break;
+
+		case 3:
+			result = libfsfat_volume_get_file_entry_by_utf8_path(
+			          volume,
+			          (uint8_t *) "\\HELLO.TXT",
+			          10,
+			          &file_entry,
+			          error );
+			break;
+
+		case 4:
+			result = libfsfat_volume_get_file_entry_by_utf16_path(
+			          volume,
+			          utf16_path,
+			          10,
+			          &file_entry,
+			          error );
+			break;
+
+		case 5:
+			result = libfsfat_volume_get_utf8_label_size(
+			          volume,
+			          &string_size,
+			          error );
+			break;
+
+		case 6:
+			result = libfsfat_volume_get_utf8_label(
+			          volume,
+			          utf8_string,
+			          32,
+			          error );
+			break;
+
+		case 7:
+			result = libfsfat_volume_get_utf16_label_size(
+			          volume,
+			          &string_size,
+			          error );
+			break;
+
+		case 8:
+			result = libfsfat_volume_get_utf16_label(
+			          volume,
+			          utf16_string,
+			          32,
+			          error );
+			break;
+
+		default:
+			result = libfsfat_volume_close(
+			          volume,
+			          error );
+
+			result = ( result == 0 ) ? 1 : -1;
+
+			break;
+	}
+	if( file_entry != NULL )
+	{
+		libfsfat_file_entry_free(
+		 &file_entry,
+		 NULL );
+
+		if( result != 1 )
+		{
+			result = -2;
+		}
+	}
+	return( result );
+}
+
+#if defined( HAVE_FSFAT_TEST_MEMORY )
+
+/* Tests the libfsfat_volume functions with failing memory functions, reads and locks
+ * Returns 1 if successful or 0 if not
+ */
+int fsfat_test_volume_failures(
+     void )
+{
+	uint8_t image_data[ 4096 ];
+
+	fsfat_test_failing_io_handle_t failing_io_handle;
+
+	libbfio_handle_t *file_io_handle = NULL;
+	libcerror_error_t *error         = NULL;
+	libfsfat_volume_t *volume        = NULL;
+	int *attempts_before_fail        = NULL;
+	int function_index               = 0;
+	int operation                    = 0;
+	int result                       = 0;
+	int test_number                  = 0;
+
+	result = fsfat_test_volume_build_fat12_image(
+	          image_data,
+	          4096 );
+
+	FSFAT_TEST_ASSERT_EQUAL_INT(
+	 "result",
+	 result,
+	 1 );
+
+	result = fsfat_test_open_failing_file_io_handle(
+	          &file_io_handle,
+	          &failing_io_handle,
+	          image_data,
+	          4096,
+	          &error );
+
+	FSFAT_TEST_ASSERT_EQUAL_INT(
+	 "result",
+	 result,
+	 1 );
+
+	for( function_index = 0;
+	     function_index < 7;
+	     function_index++ )
+	{
+		switch( function_index )
+		{
+			case 0:
+				attempts_before_fail = &fsfat_test_malloc_attempts_before_fail;
+				break;
+
+			/* An optimized build can ignore the result of memset and memcpy
+			 */
+#if defined( OPTIMIZATION_DISABLED )
+			case 1:
+				attempts_before_fail = &fsfat_test_memset_attempts_before_fail;
+				break;
+
+			case 2:
+				attempts_before_fail = &fsfat_test_memcpy_attempts_before_fail;
+				break;
+
+#endif /* defined( OPTIMIZATION_DISABLED ) */
+
+			case 3:
+				attempts_before_fail = &fsfat_test_realloc_attempts_before_fail;
+				break;
+
+			case 4:
+				attempts_before_fail = &( failing_io_handle.reads_before_fail );
+				break;
+
+#if defined( HAVE_FSFAT_TEST_RWLOCK_HOOK )
+			case 5:
+				attempts_before_fail = &fsfat_test_pthread_rwlock_rdlock_attempts_before_fail;
+				break;
+
+			case 6:
+				attempts_before_fail = &fsfat_test_pthread_rwlock_wrlock_attempts_before_fail;
+				break;
+#endif
+			default:
+				continue;
+		}
+		for( operation = 0;
+		     operation < 10;
+		     operation++ )
+		{
+			/* Creating a file entry with failing memory functions is tested
+			 * by fsfat_test_file_entry_initialize
+			 */
+			if( ( function_index <= 1 )
+			 && ( operation >= 1 )
+			 && ( operation <= 4 ) )
+			{
+				continue;
+			}
+			for( test_number = 0;
+			     test_number < 256;
+			     test_number++ )
+			{
+				result = libfsfat_volume_initialize(
+				          &volume,
+				          &error );
+
+				FSFAT_TEST_ASSERT_EQUAL_INT(
+				 "result",
+				 result,
+				 1 );
+
+				if( operation != 0 )
+				{
+					result = libfsfat_volume_open_file_io_handle(
+					          volume,
+					          file_io_handle,
+					          LIBFSFAT_OPEN_READ,
+					          &error );
+
+					FSFAT_TEST_ASSERT_EQUAL_INT(
+					 "result",
+					 result,
+					 1 );
+				}
+				*attempts_before_fail = test_number;
+
+				result = fsfat_test_volume_run_operation(
+				          operation,
+				          volume,
+				          file_io_handle,
+				          &error );
+
+				if( *attempts_before_fail != -1 )
+				{
+					*attempts_before_fail = -1;
+
+					FSFAT_TEST_ASSERT_EQUAL_INT(
+					 "result",
+					 result,
+					 1 );
+
+					test_number = 256;
+				}
+				else
+				{
+					FSFAT_TEST_ASSERT_EQUAL_INT(
+					 "result",
+					 result,
+					 -1 );
+
+					FSFAT_TEST_ASSERT_IS_NOT_NULL(
+					 "error",
+					 error );
+
+					libcerror_error_free(
+					 &error );
+				}
+				result = libfsfat_volume_free(
+				          &volume,
+				          &error );
+
+				FSFAT_TEST_ASSERT_EQUAL_INT(
+				 "result",
+				 result,
+				 1 );
+			}
+			/* All calls of the function that fails must have been tested
+			 */
+			FSFAT_TEST_ASSERT_GREATER_THAN_INT(
+			 "test_number",
+			 test_number,
+			 256 );
+		}
+	}
+	result = libbfio_handle_free(
+	          &file_io_handle,
+	          &error );
+
+	FSFAT_TEST_ASSERT_EQUAL_INT(
+	 "result",
+	 result,
+	 1 );
+
+	return( 1 );
+
+on_error:
+	fsfat_test_malloc_attempts_before_fail  = -1;
+	fsfat_test_memset_attempts_before_fail  = -1;
+	fsfat_test_memcpy_attempts_before_fail  = -1;
+	fsfat_test_realloc_attempts_before_fail = -1;
+
+#if defined( HAVE_FSFAT_TEST_RWLOCK_HOOK )
+	fsfat_test_pthread_rwlock_rdlock_attempts_before_fail = -1;
+	fsfat_test_pthread_rwlock_wrlock_attempts_before_fail = -1;
+#endif
+	if( error != NULL )
+	{
+		libcerror_error_free(
+		 &error );
+	}
+	if( volume != NULL )
+	{
+		libfsfat_volume_free(
+		 &volume,
+		 NULL );
+	}
+	if( file_io_handle != NULL )
+	{
+		libbfio_handle_free(
+		 &file_io_handle,
+		 NULL );
+	}
+	return( 0 );
+}
+
+#endif /* defined( HAVE_FSFAT_TEST_MEMORY ) */
+
+/* Tests the libfsfat_volume functions with a file IO handle that fails
+ * and with a volume with missing values
+ * Returns 1 if successful or 0 if not
+ */
+int fsfat_test_volume_missing_values(
+     void )
+{
+	uint8_t image_data[ 4096 ];
+
+	fsfat_test_failing_io_handle_t failing_io_handle;
+
+	libbfio_handle_t *file_io_handle  = NULL;
+	libcerror_error_t *error          = NULL;
+	libfsfat_file_entry_t *file_entry = NULL;
+	libfsfat_volume_t *volume         = NULL;
+	int operation                     = 0;
+	int result                        = 0;
+
+#if defined( HAVE_FSFAT_TEST_MEMORY )
+	int test_number                   = 0;
+#endif
+#if defined( __GNUC__ ) && !defined( LIBFSFAT_DLL_IMPORT )
+	libfsfat_internal_volume_t *internal_volume = NULL;
+	libfsfat_io_handle_t *io_handle             = NULL;
+#endif
+
+	result = fsfat_test_volume_build_fat12_image(
+	          image_data,
+	          4096 );
+
+	FSFAT_TEST_ASSERT_EQUAL_INT(
+	 "result",
+	 result,
+	 1 );
+
+	result = fsfat_test_open_failing_file_io_handle(
+	          &file_io_handle,
+	          &failing_io_handle,
+	          image_data,
+	          4096,
+	          &error );
+
+	FSFAT_TEST_ASSERT_EQUAL_INT(
+	 "result",
+	 result,
+	 1 );
+
+	result = libbfio_handle_close(
+	          file_io_handle,
+	          &error );
+
+	FSFAT_TEST_ASSERT_EQUAL_INT(
+	 "result",
+	 result,
+	 0 );
+
+	result = libfsfat_volume_initialize(
+	          &volume,
+	          &error );
+
+	FSFAT_TEST_ASSERT_EQUAL_INT(
+	 "result",
+	 result,
+	 1 );
+
+	/* Test the getters on a volume that is not opened
+	 */
+	for( operation = 1;
+	     operation < 9;
+	     operation++ )
+	{
+		result = fsfat_test_volume_run_operation(
+		          operation,
+		          volume,
+		          file_io_handle,
+		          &error );
+
+		FSFAT_TEST_ASSERT_EQUAL_INT(
+		 "result",
+		 result,
+		 -1 );
+
+		FSFAT_TEST_ASSERT_IS_NOT_NULL(
+		 "error",
+		 error );
+
+		libcerror_error_free(
+		 &error );
+	}
+#if defined( HAVE_FSFAT_TEST_MEMORY )
+
+	/* Test open and check volume signature by filename with failing allocations
+	 * of the file IO handle and its name, the file does not need to exist
+	 */
+	for( test_number = 0;
+	     test_number < 16;
+	     test_number++ )
+	{
+		fsfat_test_malloc_attempts_before_fail = test_number;
+
+		result = libfsfat_volume_open(
+		          volume,
+		          "fsfat_test_volume_missing.raw",
+		          LIBFSFAT_OPEN_READ,
+		          &error );
+
+		fsfat_test_malloc_attempts_before_fail = -1;
+
+		FSFAT_TEST_ASSERT_EQUAL_INT(
+		 "result",
+		 result,
+		 -1 );
+
+		FSFAT_TEST_ASSERT_IS_NOT_NULL(
+		 "error",
+		 error );
+
+		libcerror_error_free(
+		 &error );
+
+		fsfat_test_malloc_attempts_before_fail = test_number;
+
+		result = libfsfat_check_volume_signature(
+		          "fsfat_test_volume_missing.raw",
+		          &error );
+
+		fsfat_test_malloc_attempts_before_fail = -1;
+
+		FSFAT_TEST_ASSERT_EQUAL_INT(
+		 "result",
+		 result,
+		 -1 );
+
+		FSFAT_TEST_ASSERT_IS_NOT_NULL(
+		 "error",
+		 error );
+
+		libcerror_error_free(
+		 &error );
+	}
+#endif /* defined( HAVE_FSFAT_TEST_MEMORY ) */
+
+	/* Test open with a file IO handle of which determining if it is open fails
+	 */
+	failing_io_handle.fail_is_open = 1;
+
+	result = libfsfat_volume_open_file_io_handle(
+	          volume,
+	          file_io_handle,
+	          LIBFSFAT_OPEN_READ,
+	          &error );
+
+	FSFAT_TEST_ASSERT_EQUAL_INT(
+	 "result",
+	 result,
+	 -1 );
+
+	libcerror_error_free(
+	 &error );
+
+	result = libfsfat_check_volume_signature_file_io_handle(
+	          file_io_handle,
+	          &error );
+
+	FSFAT_TEST_ASSERT_EQUAL_INT(
+	 "result",
+	 result,
+	 -1 );
+
+	libcerror_error_free(
+	 &error );
+
+	failing_io_handle.fail_is_open = 0;
+
+	/* Test open with a file IO handle of which retrieving the size fails
+	 */
+	failing_io_handle.fail_get_size = 1;
+
+	result = libfsfat_volume_open_file_io_handle(
+	          volume,
+	          file_io_handle,
+	          LIBFSFAT_OPEN_READ,
+	          &error );
+
+	FSFAT_TEST_ASSERT_EQUAL_INT(
+	 "result",
+	 result,
+	 -1 );
+
+	libcerror_error_free(
+	 &error );
+
+	failing_io_handle.fail_get_size = 0;
+
+	/* Test close and check volume signature with a file IO handle of which closing fails
+	 */
+	failing_io_handle.fail_close = 1;
+
+	result = libfsfat_check_volume_signature_file_io_handle(
+	          file_io_handle,
+	          &error );
+
+	FSFAT_TEST_ASSERT_EQUAL_INT(
+	 "result",
+	 result,
+	 -1 );
+
+	libcerror_error_free(
+	 &error );
+
+	failing_io_handle.fail_close = 0;
+
+	result = libbfio_handle_close(
+	          file_io_handle,
+	          &error );
+
+	FSFAT_TEST_ASSERT_EQUAL_INT(
+	 "result",
+	 result,
+	 0 );
+
+	result = libfsfat_volume_open_file_io_handle(
+	          volume,
+	          file_io_handle,
+	          LIBFSFAT_OPEN_READ,
+	          &error );
+
+	FSFAT_TEST_ASSERT_EQUAL_INT(
+	 "result",
+	 result,
+	 1 );
+
+	/* Test get root directory with the file entry already set
+	 */
+	file_entry = (libfsfat_file_entry_t *) 0x12345678UL;
+
+	result = libfsfat_volume_get_root_directory(
+	          volume,
+	          &file_entry,
+	          &error );
+
+	FSFAT_TEST_ASSERT_EQUAL_INTPTR(
+	 "file_entry",
+	 (intptr_t) file_entry,
+	 (intptr_t) 0x12345678UL );
+
+	file_entry = NULL;
+
+	FSFAT_TEST_ASSERT_EQUAL_INT(
+	 "result",
+	 result,
+	 -1 );
+
+	libcerror_error_free(
+	 &error );
+
+	failing_io_handle.fail_close = 1;
+
+	result = libfsfat_volume_free(
+	          &volume,
+	          &error );
+
+	FSFAT_TEST_ASSERT_EQUAL_INT(
+	 "result",
+	 result,
+	 -1 );
+
+	FSFAT_TEST_ASSERT_IS_NULL(
+	 "volume",
+	 volume );
+
+	libcerror_error_free(
+	 &error );
+
+	failing_io_handle.fail_close = 0;
+
+#if defined( __GNUC__ ) && !defined( LIBFSFAT_DLL_IMPORT )
+
+	/* Test close on a volume that is not opened
+	 */
+	result = libfsfat_volume_initialize(
+	          &volume,
+	          &error );
+
+	FSFAT_TEST_ASSERT_EQUAL_INT(
+	 "result",
+	 result,
+	 1 );
+
+	result = libfsfat_volume_close(
+	          volume,
+	          &error );
+
+	FSFAT_TEST_ASSERT_EQUAL_INT(
+	 "result",
+	 result,
+	 -1 );
+
+	libcerror_error_free(
+	 &error );
+
+	/* Test open read with the file system already set
+	 */
+	result = libfsfat_volume_open_file_io_handle(
+	          volume,
+	          file_io_handle,
+	          LIBFSFAT_OPEN_READ,
+	          &error );
+
+	FSFAT_TEST_ASSERT_EQUAL_INT(
+	 "result",
+	 result,
+	 1 );
+
+	result = libfsfat_internal_volume_open_read(
+	          (libfsfat_internal_volume_t *) volume,
+	          file_io_handle,
+	          &error );
+
+	FSFAT_TEST_ASSERT_EQUAL_INT(
+	 "result",
+	 result,
+	 -1 );
+
+	libcerror_error_free(
+	 &error );
+
+	result = libfsfat_volume_free(
+	          &volume,
+	          &error );
+
+	FSFAT_TEST_ASSERT_EQUAL_INT(
+	 "result",
+	 result,
+	 1 );
+
+	/* Test functions with a volume without an IO handle
+	 */
+	result = libfsfat_volume_initialize(
+	          &volume,
+	          &error );
+
+	FSFAT_TEST_ASSERT_EQUAL_INT(
+	 "result",
+	 result,
+	 1 );
+
+	internal_volume = (libfsfat_internal_volume_t *) volume;
+
+	result = libfsfat_internal_volume_open_read(
+	          NULL,
+	          file_io_handle,
+	          &error );
+
+	FSFAT_TEST_ASSERT_EQUAL_INT(
+	 "result",
+	 result,
+	 -1 );
+
+	libcerror_error_free(
+	 &error );
+
+	io_handle                  = internal_volume->io_handle;
+	internal_volume->io_handle = NULL;
+
+	result = libfsfat_internal_volume_open_read(
+	          internal_volume,
+	          file_io_handle,
+	          &error );
+
+	FSFAT_TEST_ASSERT_EQUAL_INT(
+	 "result",
+	 result,
+	 -1 );
+
+	libcerror_error_free(
+	 &error );
+
+	result = libfsfat_volume_signal_abort(
+	          volume,
+	          &error );
+
+	FSFAT_TEST_ASSERT_EQUAL_INT(
+	 "result",
+	 result,
+	 -1 );
+
+	libcerror_error_free(
+	 &error );
+
+	result = libfsfat_volume_get_file_system_format(
+	          volume,
+	          (uint8_t *) image_data,
+	          &error );
+
+	FSFAT_TEST_ASSERT_EQUAL_INT(
+	 "result",
+	 result,
+	 -1 );
+
+	libcerror_error_free(
+	 &error );
+
+	internal_volume->io_handle = io_handle;
+	io_handle                  = NULL;
+
+	result = libfsfat_volume_free(
+	          &volume,
+	          &error );
+
+	FSFAT_TEST_ASSERT_EQUAL_INT(
+	 "result",
+	 result,
+	 1 );
+
+#endif /* defined( __GNUC__ ) && !defined( LIBFSFAT_DLL_IMPORT ) */
+
+	result = libbfio_handle_free(
+	          &file_io_handle,
+	          &error );
+
+	FSFAT_TEST_ASSERT_EQUAL_INT(
+	 "result",
+	 result,
+	 1 );
+
+	return( 1 );
+
+on_error:
+	failing_io_handle.fail_close = 0;
+
+	if( error != NULL )
+	{
+		libcerror_error_free(
+		 &error );
+	}
+	if( volume != NULL )
+	{
+		libfsfat_volume_free(
+		 &volume,
+		 NULL );
+	}
+#if defined( __GNUC__ ) && !defined( LIBFSFAT_DLL_IMPORT )
+	if( io_handle != NULL )
+	{
+		libfsfat_io_handle_free(
+		 &io_handle,
+		 NULL );
+	}
+#endif
+	if( file_io_handle != NULL )
+	{
+		libbfio_handle_free(
+		 &file_io_handle,
+		 NULL );
+	}
+	return( 0 );
+}
+
 /* Tests opening synthetic in-memory FAT-12 and exFAT volumes and error paths
  * Returns 1 if successful or 0 if not
  */
@@ -4297,6 +5086,18 @@ int main(
 		FSFAT_TEST_RUN(
 		 "libfsfat_volume_open_memory",
 		 fsfat_test_volume_open_memory );
+
+		FSFAT_TEST_RUN(
+		 "libfsfat_volume_missing_values",
+		 fsfat_test_volume_missing_values );
+
+#if defined( HAVE_FSFAT_TEST_MEMORY )
+
+		FSFAT_TEST_RUN(
+		 "libfsfat_volume_failures",
+		 fsfat_test_volume_failures );
+
+#endif /* defined( HAVE_FSFAT_TEST_MEMORY ) */
 
 		fsfat_test_volume_build_fat12_image(
 		 memory_volume_data,

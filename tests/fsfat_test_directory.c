@@ -1666,6 +1666,147 @@ on_error:
 	return( 0 );
 }
 
+/* Tests the libfsfat_directory volume label functions with a volume label that is not valid UTF-16
+ * Returns 1 if successful or 0 if not
+ */
+int fsfat_test_directory_volume_label_unpaired_surrogate(
+     void )
+{
+	/* exFAT volume label of 1 character: the unpaired low surrogate U+DC00
+	 */
+	uint8_t volume_label_data[ 32 ] = {
+		0x83, 0x01, 0x00, 0xdc };
+
+	uint8_t utf8_label[ 16 ];
+	uint16_t utf16_label[ 16 ];
+
+	libcerror_error_t *error        = NULL;
+	libfsfat_directory_t *directory = NULL;
+	size_t label_size               = 0;
+	int result                      = 0;
+	int test_number                 = 0;
+
+	result = libfsfat_directory_initialize(
+	          &directory,
+	          &error );
+
+	FSFAT_TEST_ASSERT_EQUAL_INT(
+	 "result",
+	 result,
+	 1 );
+
+	result = libfsfat_directory_entry_initialize(
+	          &( directory->volume_label_entry ),
+	          &error );
+
+	FSFAT_TEST_ASSERT_EQUAL_INT(
+	 "result",
+	 result,
+	 1 );
+
+	result = libfsfat_directory_entry_read_data(
+	          directory->volume_label_entry,
+	          volume_label_data,
+	          32,
+	          LIBFSFAT_FILE_SYSTEM_FORMAT_EXFAT,
+	          &error );
+
+	FSFAT_TEST_ASSERT_EQUAL_INT(
+	 "result",
+	 result,
+	 1 );
+
+	for( test_number = 0;
+	     test_number < 4;
+	     test_number++ )
+	{
+		switch( test_number )
+		{
+			case 0:
+				result = libfsfat_directory_get_utf8_volume_label_size(
+				          directory,
+				          &label_size,
+				          &error );
+				break;
+
+			case 1:
+				result = libfsfat_directory_get_utf8_volume_label(
+				          directory,
+				          utf8_label,
+				          16,
+				          &error );
+				break;
+
+			case 2:
+				result = libfsfat_directory_get_utf16_volume_label_size(
+				          directory,
+				          &label_size,
+				          &error );
+				break;
+
+			default:
+				result = libfsfat_directory_get_utf16_volume_label(
+				          directory,
+				          utf16_label,
+				          16,
+				          &error );
+				break;
+		}
+		FSFAT_TEST_ASSERT_EQUAL_INT(
+		 "result",
+		 result,
+		 -1 );
+
+		FSFAT_TEST_ASSERT_IS_NOT_NULL(
+		 "error",
+		 error );
+
+		libcerror_error_free(
+		 &error );
+	}
+	/* The volume label entry is not part of the entries array and is freed separately
+	 */
+	result = libfsfat_directory_entry_free(
+	          &( directory->volume_label_entry ),
+	          &error );
+
+	FSFAT_TEST_ASSERT_EQUAL_INT(
+	 "result",
+	 result,
+	 1 );
+
+	result = libfsfat_directory_free(
+	          &directory,
+	          &error );
+
+	FSFAT_TEST_ASSERT_EQUAL_INT(
+	 "result",
+	 result,
+	 1 );
+
+	return( 1 );
+
+on_error:
+	if( error != NULL )
+	{
+		libcerror_error_free(
+		 &error );
+	}
+	if( directory != NULL )
+	{
+		if( directory->volume_label_entry != NULL )
+		{
+			libfsfat_directory_entry_free(
+			 &( directory->volume_label_entry ),
+			 NULL );
+		}
+		libfsfat_directory_free(
+		 &directory,
+		 NULL );
+	}
+	return( 0 );
+}
+
 #endif /* defined( __GNUC__ ) && !defined( LIBFSFAT_DLL_IMPORT ) */
 
 /* The main program
@@ -1732,6 +1873,10 @@ int main(
 	FSFAT_TEST_RUN(
 	 "libfsfat_directory_get_utf16_volume_label",
 	 fsfat_test_directory_get_utf16_volume_label );
+
+	FSFAT_TEST_RUN(
+	 "libfsfat_directory_volume_label_unpaired_surrogate",
+	 fsfat_test_directory_volume_label_unpaired_surrogate );
 
 #endif /* defined( __GNUC__ ) && !defined( LIBFSFAT_DLL_IMPORT ) */
 

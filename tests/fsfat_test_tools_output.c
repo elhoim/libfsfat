@@ -35,6 +35,7 @@
 #include <stdlib.h>
 #endif
 
+#include "fsfat_test_function_hooks.h"
 #include "fsfat_test_libcerror.h"
 #include "fsfat_test_macros.h"
 #include "fsfat_test_unused.h"
@@ -93,6 +94,64 @@ on_error:
 	}
 	return( 0 );
 }
+
+#if defined( FSFAT_TEST_FUNCTION_HOOKS )
+
+/* Tests the fsfattools_output_initialize function with setvbuf failing
+ * Returns 1 if successful or 0 if not
+ */
+int fsfat_test_tools_output_initialize_setvbuf_failures(
+     void )
+{
+	libcerror_error_t *error = NULL;
+	int result               = 0;
+	int test_number          = 0;
+
+	/* The first call of setvbuf is for stdout and the second for stderr
+	 */
+	for( test_number = 0;
+	     test_number < 2;
+	     test_number++ )
+	{
+		fsfat_test_setvbuf_attempts_before_fail = test_number;
+
+		result = fsfattools_output_initialize(
+		          _IONBF,
+		          &error );
+
+		if( fsfat_test_setvbuf_attempts_before_fail != -1 )
+		{
+			fsfat_test_setvbuf_attempts_before_fail = -1;
+		}
+		else
+		{
+			FSFAT_TEST_ASSERT_EQUAL_INT(
+			 "result",
+			 result,
+			 -1 );
+
+			FSFAT_TEST_ASSERT_IS_NOT_NULL(
+			 "error",
+			 error );
+
+			libcerror_error_free(
+			 &error );
+		}
+	}
+	return( 1 );
+
+on_error:
+	fsfat_test_setvbuf_attempts_before_fail = -1;
+
+	if( error != NULL )
+	{
+		libcerror_error_free(
+		 &error );
+	}
+	return( 0 );
+}
+
+#endif /* defined( FSFAT_TEST_FUNCTION_HOOKS ) */
 
 /* Tests the fsfattools_output_copyright_fprint function
  * Returns 1 if successful or 0 if not
@@ -370,6 +429,14 @@ int main(
 	FSFAT_TEST_RUN(
 	 "fsfattools_output_initialize",
 	 fsfat_test_tools_output_initialize );
+
+#if defined( FSFAT_TEST_FUNCTION_HOOKS )
+
+	FSFAT_TEST_RUN(
+	 "fsfattools_output_initialize_setvbuf_failures",
+	 fsfat_test_tools_output_initialize_setvbuf_failures );
+
+#endif /* defined( FSFAT_TEST_FUNCTION_HOOKS ) */
 
 	FSFAT_TEST_RUN(
 	 "fsfattools_output_copyright_fprint",

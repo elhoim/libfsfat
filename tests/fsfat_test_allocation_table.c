@@ -1110,6 +1110,189 @@ on_error:
 	return( 0 );
 }
 
+/* Tests the libfsfat_allocation_table_read_file_io_handle function on a FAT-12 table
+ * with an odd number of clusters
+ * Returns 1 if successful or 0 if not
+ */
+int fsfat_test_allocation_table_read_file_io_handle_odd_number_of_clusters(
+     void )
+{
+	/* The entries 0x001, 0x002, 0x003 and 0xabc stored as 12-bit values
+	 */
+	uint8_t table_data[ 6 ] = { 0x01, 0x20, 0x00, 0x03, 0xc0, 0xab };
+
+	libbfio_handle_t *file_io_handle              = NULL;
+	libcerror_error_t *error                      = NULL;
+	libfsfat_allocation_table_t *allocation_table = NULL;
+	libfsfat_io_handle_t *io_handle               = NULL;
+	uint32_t cluster_number                       = 0;
+	int result                                    = 0;
+
+	result = libfsfat_io_handle_initialize(
+	          &io_handle,
+	          &error );
+
+	FSFAT_TEST_ASSERT_EQUAL_INT(
+	 "result",
+	 result,
+	 1 );
+
+	io_handle->file_system_format = LIBFSFAT_FILE_SYSTEM_FORMAT_FAT12;
+	io_handle->bytes_per_sector   = 6;
+
+	result = libfsfat_allocation_table_initialize(
+	          &allocation_table,
+	          4,
+	          &error );
+
+	FSFAT_TEST_ASSERT_EQUAL_INT(
+	 "result",
+	 result,
+	 1 );
+
+	/* Use 3 of the 4 entries, so that the last one shows if too many entries are set
+	 */
+	allocation_table->number_of_cluster_numbers = 3;
+
+	result = fsfat_test_open_file_io_handle(
+	          &file_io_handle,
+	          table_data,
+	          6,
+	          &error );
+
+	FSFAT_TEST_ASSERT_EQUAL_INT(
+	 "result",
+	 result,
+	 1 );
+
+	result = libfsfat_allocation_table_read_file_io_handle(
+	          allocation_table,
+	          NULL,
+	          io_handle,
+	          file_io_handle,
+	          0,
+	          6,
+	          &error );
+
+	FSFAT_TEST_ASSERT_EQUAL_INT(
+	 "result",
+	 result,
+	 1 );
+
+	FSFAT_TEST_ASSERT_IS_NULL(
+	 "error",
+	 error );
+
+	result = libfsfat_allocation_table_get_cluster_number_by_index(
+	          allocation_table,
+	          2,
+	          &cluster_number,
+	          &error );
+
+	FSFAT_TEST_ASSERT_EQUAL_INT(
+	 "result",
+	 result,
+	 1 );
+
+	FSFAT_TEST_ASSERT_EQUAL_UINT32(
+	 "cluster_number",
+	 cluster_number,
+	 (uint32_t) 3 );
+
+	/* The second entry of the last pair is not part of the table
+	 */
+	result = libfsfat_allocation_table_get_cluster_number_by_index(
+	          allocation_table,
+	          3,
+	          &cluster_number,
+	          &error );
+
+	FSFAT_TEST_ASSERT_EQUAL_INT(
+	 "result",
+	 result,
+	 -1 );
+
+	FSFAT_TEST_ASSERT_IS_NOT_NULL(
+	 "error",
+	 error );
+
+	libcerror_error_free(
+	 &error );
+
+	allocation_table->number_of_cluster_numbers = 4;
+
+	result = libfsfat_allocation_table_get_cluster_number_by_index(
+	          allocation_table,
+	          3,
+	          &cluster_number,
+	          &error );
+
+	FSFAT_TEST_ASSERT_EQUAL_INT(
+	 "result",
+	 result,
+	 1 );
+
+	FSFAT_TEST_ASSERT_EQUAL_UINT32(
+	 "cluster_number",
+	 cluster_number,
+	 (uint32_t) 0 );
+
+	result = fsfat_test_close_file_io_handle(
+	          &file_io_handle,
+	          &error );
+
+	FSFAT_TEST_ASSERT_EQUAL_INT(
+	 "result",
+	 result,
+	 0 );
+
+	result = libfsfat_allocation_table_free(
+	          &allocation_table,
+	          &error );
+
+	FSFAT_TEST_ASSERT_EQUAL_INT(
+	 "result",
+	 result,
+	 1 );
+
+	result = libfsfat_io_handle_free(
+	          &io_handle,
+	          &error );
+
+	FSFAT_TEST_ASSERT_EQUAL_INT(
+	 "result",
+	 result,
+	 1 );
+
+	return( 1 );
+
+on_error:
+	if( error != NULL )
+	{
+		libcerror_error_free(
+		 &error );
+	}
+	if( file_io_handle != NULL )
+	{
+		libbfio_handle_free(
+		 &file_io_handle,
+		 NULL );
+	}
+	if( allocation_table != NULL )
+	{
+		libfsfat_allocation_table_free(
+		 &allocation_table,
+		 NULL );
+	}
+	if( io_handle != NULL )
+	{
+		libfsfat_io_handle_free(
+		 &io_handle,
+		 NULL );
+	}
+	return( 0 );
+}
+
 #endif /* defined( __GNUC__ ) && !defined( LIBFSFAT_DLL_IMPORT ) */
 
 /* The main program
@@ -1140,6 +1323,10 @@ int main(
 	FSFAT_TEST_RUN(
 	 "libfsfat_allocation_table_read_file_io_handle",
 	 fsfat_test_allocation_table_read_file_io_handle );
+
+	FSFAT_TEST_RUN(
+	 "libfsfat_allocation_table_read_file_io_handle_odd_number_of_clusters",
+	 fsfat_test_allocation_table_read_file_io_handle_odd_number_of_clusters );
 
 	FSFAT_TEST_RUN(
 	 "libfsfat_allocation_table_get_cluster_number_by_index",

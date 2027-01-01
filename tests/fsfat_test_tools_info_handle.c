@@ -37,10 +37,15 @@
 #include "fsfat_test_libfsfat.h"
 #include "fsfat_test_macros.h"
 #include "fsfat_test_memory.h"
+#include "fsfat_test_rwlock.h"
 #include "fsfat_test_unused.h"
 
 #include "../fsfattools/digest_hash.h"
 #include "../fsfattools/info_handle.h"
+
+#if defined( __GNUC__ ) && !defined( LIBFSFAT_DLL_IMPORT )
+#include "../libfsfat/libfsfat_volume.h"
+#endif
 
 /* Writes a buffer to a file
  * Returns 1 if successful or -1 on error
@@ -3066,6 +3071,1159 @@ on_error:
 	return( 0 );
 }
 
+/* Builds one of the test images and writes it to a file
+ * Image type 0 is FAT-12, 1 is FAT-16, 2 is FAT-32 and 3 is exFAT
+ * Returns 1 if successful or -1 on error
+ */
+static int fsfat_test_tools_info_handle_write_image_type(
+            const system_character_t *filename,
+            int image_type,
+            uint8_t *image_data,
+            size_t image_data_size )
+{
+	int result = 0;
+
+	switch( image_type )
+	{
+		case 0:
+			result = fsfat_test_tools_info_handle_build_fat12_image(
+			          image_data,
+			          image_data_size );
+			break;
+
+		case 1:
+			result = fsfat_test_tools_info_handle_build_fat16_image(
+			          image_data,
+			          image_data_size );
+			break;
+
+		case 2:
+			result = fsfat_test_tools_info_handle_build_fat32_image(
+			          image_data,
+			          image_data_size );
+			break;
+
+		default:
+			result = fsfat_test_tools_info_handle_build_exfat_image(
+			          image_data,
+			          image_data_size );
+			break;
+	}
+	if( result != 1 )
+	{
+		return( -1 );
+	}
+	return( fsfat_test_tools_info_handle_write_image_file(
+	         filename,
+	         image_data,
+	         image_data_size ) );
+}
+
+/* Tests the info_handle_volume_fprint function on the different file system formats,
+ * the open function with an invalid volume offset and errors of the print functions
+ * Returns 1 if successful or 0 if not
+ */
+int fsfat_test_tools_info_handle_formats_and_errors(
+     void )
+{
+	uint8_t image_data[ 4096 ];
+	char file_system_string[ 2048 ];
+
+	const char *expected_file_system_strings[ 4 ] = {
+		"File system\t\t: FAT-12",
+		"File system\t\t: FAT-16",
+		"File system\t\t: FAT-32",
+		"File system\t\t: exFAT" };
+
+	FILE *notify_stream                           = NULL;
+	info_handle_t *info_handle                    = NULL;
+	libcerror_error_t *error                      = NULL;
+	libfsfat_file_entry_t *file_entry             = NULL;
+	size_t read_size                              = 0;
+	int image_type                                = 0;
+	int result                                    = 0;
+
+	for( image_type = 0;
+	     image_type < 4;
+	     image_type++ )
+	{
+		result = fsfat_test_tools_info_handle_write_image_type(
+		          _SYSTEM_STRING( "fsfat_test_tools_info_handle_formats.raw" ),
+		          image_type,
+		          image_data,
+		          4096 );
+
+		FSFAT_TEST_ASSERT_EQUAL_INT(
+		 "result",
+		 result,
+		 1 );
+
+		result = info_handle_initialize(
+		          &info_handle,
+		          0,
+		          &error );
+
+		FSFAT_TEST_ASSERT_EQUAL_INT(
+		 "result",
+		 result,
+		 1 );
+
+		notify_stream = file_stream_open(
+		                 _SYSTEM_STRING( "fsfat_test_tools_info_handle_formats.log" ),
+		                 FILE_STREAM_OPEN_WRITE );
+
+		FSFAT_TEST_ASSERT_IS_NOT_NULL(
+		 "notify_stream",
+		 notify_stream );
+
+		info_handle->notify_stream = notify_stream;
+
+		result = info_handle_open_input(
+		          info_handle,
+		          _SYSTEM_STRING( "fsfat_test_tools_info_handle_formats.raw" ),
+		          &error );
+
+		FSFAT_TEST_ASSERT_EQUAL_INT(
+		 "result",
+		 result,
+		 1 );
+
+		result = info_handle_volume_fprint(
+		          info_handle,
+		          &error );
+
+		FSFAT_TEST_ASSERT_EQUAL_INT(
+		 "result",
+		 result,
+		 1 );
+
+		FSFAT_TEST_ASSERT_IS_NULL(
+		 "error",
+		 error );
+
+		result = file_stream_close(
+		          notify_stream );
+
+		notify_stream = NULL;
+
+		FSFAT_TEST_ASSERT_EQUAL_INT(
+		 "result",
+		 result,
+		 0 );
+
+		notify_stream = file_stream_open(
+		                 _SYSTEM_STRING( "fsfat_test_tools_info_handle_formats.log" ),
+		                 FILE_STREAM_OPEN_READ );
+
+		FSFAT_TEST_ASSERT_IS_NOT_NULL(
+		 "notify_stream",
+		 notify_stream );
+
+		read_size = file_stream_read(
+		             notify_stream,
+		             file_system_string,
+		             2047 );
+
+		file_system_string[ read_size ] = 0;
+
+		result = file_stream_close(
+		          notify_stream );
+
+		notify_stream = NULL;
+
+		FSFAT_TEST_ASSERT_EQUAL_INT(
+		 "result",
+		 result,
+		 0 );
+
+		FSFAT_TEST_ASSERT_IS_NOT_NULL(
+		 "file_system_string",
+		 narrow_string_search_string(
+		  file_system_string,
+		  expected_file_system_strings[ image_type ],
+		  read_size ) );
+
+		result = info_handle_free(
+		          &info_handle,
+		          &error );
+
+		FSFAT_TEST_ASSERT_EQUAL_INT(
+		 "result",
+		 result,
+		 1 );
+	}
+	/* Test open with a negative volume offset
+	 */
+	result = info_handle_initialize(
+	          &info_handle,
+	          0,
+	          &error );
+
+	FSFAT_TEST_ASSERT_EQUAL_INT(
+	 "result",
+	 result,
+	 1 );
+
+	info_handle->volume_offset = -1;
+
+	result = info_handle_open_input(
+	          info_handle,
+	          _SYSTEM_STRING( "fsfat_test_tools_info_handle_formats.raw" ),
+	          &error );
+
+	FSFAT_TEST_ASSERT_EQUAL_INT(
+	 "result",
+	 result,
+	 -1 );
+
+	FSFAT_TEST_ASSERT_IS_NOT_NULL(
+	 "error",
+	 error );
+
+	libcerror_error_free(
+	 &error );
+
+	result = info_handle_free(
+	          &info_handle,
+	          &error );
+
+	FSFAT_TEST_ASSERT_EQUAL_INT(
+	 "result",
+	 result,
+	 1 );
+
+	/* Test the bodyfile of an exFAT volume
+	 */
+	result = fsfat_test_tools_info_handle_write_image_type(
+	          _SYSTEM_STRING( "fsfat_test_tools_info_handle_formats.raw" ),
+	          3,
+	          image_data,
+	          4096 );
+
+	FSFAT_TEST_ASSERT_EQUAL_INT(
+	 "result",
+	 result,
+	 1 );
+
+	result = info_handle_initialize(
+	          &info_handle,
+	          0,
+	          &error );
+
+	FSFAT_TEST_ASSERT_EQUAL_INT(
+	 "result",
+	 result,
+	 1 );
+
+	notify_stream = file_stream_open(
+	                 _SYSTEM_STRING( "fsfat_test_tools_info_handle_formats.log" ),
+	                 FILE_STREAM_OPEN_WRITE );
+
+	FSFAT_TEST_ASSERT_IS_NOT_NULL(
+	 "notify_stream",
+	 notify_stream );
+
+	info_handle->notify_stream = notify_stream;
+
+	result = info_handle_open_input(
+	          info_handle,
+	          _SYSTEM_STRING( "fsfat_test_tools_info_handle_formats.raw" ),
+	          &error );
+
+	FSFAT_TEST_ASSERT_EQUAL_INT(
+	 "result",
+	 result,
+	 1 );
+
+	result = info_handle_set_bodyfile(
+	          info_handle,
+	          _SYSTEM_STRING( "fsfat_test_tools_info_handle_formats.body" ),
+	          &error );
+
+	FSFAT_TEST_ASSERT_EQUAL_INT(
+	 "result",
+	 result,
+	 1 );
+
+	result = info_handle_file_system_hierarchy_fprint(
+	          info_handle,
+	          &error );
+
+	FSFAT_TEST_ASSERT_EQUAL_INT(
+	 "result",
+	 result,
+	 1 );
+
+	/* Test printing a name that is not valid UTF-8
+	 */
+#if !defined( HAVE_WIDE_SYSTEM_CHARACTER )
+	result = info_handle_name_value_fprint(
+	          info_handle,
+	          "\xff",
+	          1,
+	          &error );
+
+	FSFAT_TEST_ASSERT_EQUAL_INT(
+	 "result",
+	 result,
+	 -1 );
+
+	FSFAT_TEST_ASSERT_IS_NOT_NULL(
+	 "error",
+	 error );
+
+	libcerror_error_free(
+	 &error );
+#endif
+	result = info_handle_free(
+	          &info_handle,
+	          &error );
+
+	FSFAT_TEST_ASSERT_EQUAL_INT(
+	 "result",
+	 result,
+	 1 );
+
+	result = file_stream_close(
+	          notify_stream );
+
+	notify_stream = NULL;
+
+	FSFAT_TEST_ASSERT_EQUAL_INT(
+	 "result",
+	 result,
+	 0 );
+
+	notify_stream = file_stream_open(
+	                 _SYSTEM_STRING( "fsfat_test_tools_info_handle_formats.body" ),
+	                 FILE_STREAM_OPEN_READ );
+
+	FSFAT_TEST_ASSERT_IS_NOT_NULL(
+	 "notify_stream",
+	 notify_stream );
+
+	read_size = file_stream_read(
+	             notify_stream,
+	             file_system_string,
+	             2047 );
+
+	file_system_string[ read_size ] = 0;
+
+	result = file_stream_close(
+	          notify_stream );
+
+	notify_stream = NULL;
+
+	FSFAT_TEST_ASSERT_EQUAL_INT(
+	 "result",
+	 result,
+	 0 );
+
+	FSFAT_TEST_ASSERT_IS_NOT_NULL(
+	 "file_system_string",
+	 narrow_string_search_string(
+	  file_system_string,
+	  "exfat.txt",
+	  read_size ) );
+
+	/* Test calculating the MD5 of a file of which the size exceeds its cluster chain
+	 */
+	result = fsfat_test_tools_info_handle_build_fat12_image(
+	          image_data,
+	          4096 );
+
+	FSFAT_TEST_ASSERT_EQUAL_INT(
+	 "result",
+	 result,
+	 1 );
+
+	byte_stream_copy_from_uint32_little_endian(
+	 &( image_data[ 1056 + 28 ] ),
+	 5000 );
+
+	result = fsfat_test_tools_info_handle_write_image_file(
+	          _SYSTEM_STRING( "fsfat_test_tools_info_handle_formats.raw" ),
+	          image_data,
+	          4096 );
+
+	FSFAT_TEST_ASSERT_EQUAL_INT(
+	 "result",
+	 result,
+	 1 );
+
+	result = info_handle_initialize(
+	          &info_handle,
+	          1,
+	          &error );
+
+	FSFAT_TEST_ASSERT_EQUAL_INT(
+	 "result",
+	 result,
+	 1 );
+
+	result = info_handle_open_input(
+	          info_handle,
+	          _SYSTEM_STRING( "fsfat_test_tools_info_handle_formats.raw" ),
+	          &error );
+
+	FSFAT_TEST_ASSERT_EQUAL_INT(
+	 "result",
+	 result,
+	 1 );
+
+	result = libfsfat_volume_get_file_entry_by_identifier(
+	          info_handle->input_volume,
+	          1056,
+	          &file_entry,
+	          &error );
+
+	FSFAT_TEST_ASSERT_EQUAL_INT(
+	 "result",
+	 result,
+	 1 );
+
+	result = info_handle_file_entry_calculate_md5(
+	          info_handle,
+	          file_entry,
+	          file_system_string,
+	          33,
+	          &error );
+
+	FSFAT_TEST_ASSERT_EQUAL_INT(
+	 "result",
+	 result,
+	 -1 );
+
+	FSFAT_TEST_ASSERT_IS_NOT_NULL(
+	 "error",
+	 error );
+
+	libcerror_error_free(
+	 &error );
+
+	result = libfsfat_file_entry_free(
+	          &file_entry,
+	          &error );
+
+	FSFAT_TEST_ASSERT_EQUAL_INT(
+	 "result",
+	 result,
+	 1 );
+
+	result = info_handle_free(
+	          &info_handle,
+	          &error );
+
+	FSFAT_TEST_ASSERT_EQUAL_INT(
+	 "result",
+	 result,
+	 1 );
+
+	remove(
+	 "fsfat_test_tools_info_handle_formats.body" );
+	remove(
+	 "fsfat_test_tools_info_handle_formats.log" );
+	remove(
+	 "fsfat_test_tools_info_handle_formats.raw" );
+
+	return( 1 );
+
+on_error:
+	if( error != NULL )
+	{
+		libcerror_error_free(
+		 &error );
+	}
+	if( file_entry != NULL )
+	{
+		libfsfat_file_entry_free(
+		 &file_entry,
+		 NULL );
+	}
+	if( info_handle != NULL )
+	{
+		info_handle_free(
+		 &info_handle,
+		 NULL );
+	}
+	if( notify_stream != NULL )
+	{
+		file_stream_close(
+		 notify_stream );
+	}
+	remove(
+	 "fsfat_test_tools_info_handle_formats.body" );
+	remove(
+	 "fsfat_test_tools_info_handle_formats.log" );
+	remove(
+	 "fsfat_test_tools_info_handle_formats.raw" );
+
+	return( 0 );
+}
+
+#if defined( HAVE_FSFAT_TEST_RWLOCK_HOOK )
+
+/* Runs one of the info handle operations
+ * Returns 1 if successful or -1 on error
+ */
+static int fsfat_test_tools_info_handle_run_operation(
+            int operation,
+            info_handle_t *info_handle,
+            libcerror_error_t **error )
+{
+	int result = 0;
+
+	switch( operation )
+	{
+		case 0:
+			result = info_handle_volume_fprint(
+			          info_handle,
+			          error );
+			break;
+
+		case 1:
+			result = info_handle_file_system_hierarchy_fprint(
+			          info_handle,
+			          error );
+			break;
+
+		case 2:
+			result = info_handle_file_entry_fprint_by_identifier(
+			          info_handle,
+			          1056,
+			          error );
+			break;
+
+		case 3:
+			result = info_handle_file_entry_fprint_by_path(
+			          info_handle,
+			          _SYSTEM_STRING( "\\HELLO.TXT" ),
+			          error );
+			break;
+
+		default:
+			result = info_handle_close_input(
+			          info_handle,
+			          error );
+
+			result = ( result == 0 ) ? 1 : -1;
+
+			break;
+	}
+	return( result );
+}
+
+/* Tests the info_handle functions with failing locks
+ * Returns 1 if successful or 0 if not
+ */
+int fsfat_test_tools_info_handle_failures(
+     void )
+{
+	uint8_t image_data[ 4096 ];
+
+	FILE *notify_stream        = NULL;
+	info_handle_t *info_handle = NULL;
+	libcerror_error_t *error   = NULL;
+	int *attempts_before_fail  = NULL;
+	int function_index         = 0;
+	int operation              = 0;
+	int result                 = 0;
+	int test_number            = 0;
+
+	result = fsfat_test_tools_info_handle_write_image_type(
+	          _SYSTEM_STRING( "fsfat_test_tools_info_handle_failures.raw" ),
+	          0,
+	          image_data,
+	          4096 );
+
+	FSFAT_TEST_ASSERT_EQUAL_INT(
+	 "result",
+	 result,
+	 1 );
+
+	notify_stream = file_stream_open(
+	                 _SYSTEM_STRING( "fsfat_test_tools_info_handle_failures.log" ),
+	                 FILE_STREAM_OPEN_WRITE );
+
+	FSFAT_TEST_ASSERT_IS_NOT_NULL(
+	 "notify_stream",
+	 notify_stream );
+
+	/* Function index: 0 read lock, 1 write lock and 2 destroy of a lock
+	 */
+	for( function_index = 0;
+	     function_index < 3;
+	     function_index++ )
+	{
+		switch( function_index )
+		{
+			case 0:
+				attempts_before_fail = &fsfat_test_pthread_rwlock_rdlock_attempts_before_fail;
+				break;
+
+			case 1:
+				attempts_before_fail = &fsfat_test_pthread_rwlock_wrlock_attempts_before_fail;
+				break;
+
+			default:
+				attempts_before_fail = &fsfat_test_pthread_rwlock_destroy_attempts_before_fail;
+				break;
+		}
+		for( operation = 0;
+		     operation < 5;
+		     operation++ )
+		{
+			/* A failing destroy of a lock while closing is tested
+			 * by fsfat_test_tools_info_handle_print_errors
+			 */
+			if( ( function_index == 2 )
+			 && ( operation == 4 ) )
+			{
+				continue;
+			}
+			for( test_number = 0;
+			     test_number < 128;
+			     test_number++ )
+			{
+				result = info_handle_initialize(
+				          &info_handle,
+				          0,
+				          &error );
+
+				FSFAT_TEST_ASSERT_EQUAL_INT(
+				 "result",
+				 result,
+				 1 );
+
+				info_handle->notify_stream = notify_stream;
+
+				result = info_handle_open_input(
+				          info_handle,
+				          _SYSTEM_STRING( "fsfat_test_tools_info_handle_failures.raw" ),
+				          &error );
+
+				FSFAT_TEST_ASSERT_EQUAL_INT(
+				 "result",
+				 result,
+				 1 );
+
+				*attempts_before_fail = test_number;
+
+				result = fsfat_test_tools_info_handle_run_operation(
+				          operation,
+				          info_handle,
+				          &error );
+
+				if( *attempts_before_fail != -1 )
+				{
+					*attempts_before_fail = -1;
+
+					FSFAT_TEST_ASSERT_EQUAL_INT(
+					 "result",
+					 result,
+					 1 );
+
+					test_number = 128;
+				}
+				else if( ( result == 0 )
+				      && ( ( operation == 2 )
+				       || ( operation == 3 ) ) )
+				{
+					/* A file entry that cannot be read is reported and is not an error
+					 */
+					FSFAT_TEST_ASSERT_IS_NULL(
+					 "error",
+					 error );
+				}
+				else
+				{
+					FSFAT_TEST_ASSERT_EQUAL_INT(
+					 "result",
+					 result,
+					 -1 );
+
+					FSFAT_TEST_ASSERT_IS_NOT_NULL(
+					 "error",
+					 error );
+
+					libcerror_error_free(
+					 &error );
+				}
+				result = info_handle_free(
+				          &info_handle,
+				          &error );
+
+				FSFAT_TEST_ASSERT_EQUAL_INT(
+				 "result",
+				 result,
+				 1 );
+			}
+			/* All calls of the function that fails must have been tested
+			 */
+			FSFAT_TEST_ASSERT_GREATER_THAN_INT(
+			 "test_number",
+			 test_number,
+			 128 );
+		}
+	}
+	result = file_stream_close(
+	          notify_stream );
+
+	notify_stream = NULL;
+
+	FSFAT_TEST_ASSERT_EQUAL_INT(
+	 "result",
+	 result,
+	 0 );
+
+	remove(
+	 "fsfat_test_tools_info_handle_failures.log" );
+	remove(
+	 "fsfat_test_tools_info_handle_failures.raw" );
+
+	return( 1 );
+
+on_error:
+	fsfat_test_pthread_rwlock_rdlock_attempts_before_fail  = -1;
+	fsfat_test_pthread_rwlock_wrlock_attempts_before_fail  = -1;
+	fsfat_test_pthread_rwlock_destroy_attempts_before_fail = -1;
+
+	if( error != NULL )
+	{
+		libcerror_error_free(
+		 &error );
+	}
+	if( info_handle != NULL )
+	{
+		info_handle_free(
+		 &info_handle,
+		 NULL );
+	}
+	if( notify_stream != NULL )
+	{
+		file_stream_close(
+		 notify_stream );
+	}
+	remove(
+	 "fsfat_test_tools_info_handle_failures.log" );
+	remove(
+	 "fsfat_test_tools_info_handle_failures.raw" );
+
+	return( 0 );
+}
+
+#endif /* defined( HAVE_FSFAT_TEST_RWLOCK_HOOK ) */
+
+/* Tests error paths of the info_handle functions that require an opened volume
+ * Returns 1 if successful or 0 if not
+ */
+int fsfat_test_tools_info_handle_print_errors(
+     void )
+{
+	uint8_t image_data[ 4096 ];
+
+#if defined( FSFAT_TEST_FUNCTION_HOOKS ) && defined( HAVE_LIBCRYPTO ) && defined( HAVE_OPENSSL_EVP_H ) && defined( HAVE_EVP_MD5 )
+	char md5_string[ 33 ];
+#endif
+
+	FILE *notify_stream                         = NULL;
+	info_handle_t *info_handle                  = NULL;
+	libcerror_error_t *error                    = NULL;
+	libfsfat_file_entry_t *file_entry           = NULL;
+	int result                                  = 0;
+
+#if !defined( HAVE_WIDE_SYSTEM_CHARACTER ) || defined( FSFAT_TEST_FUNCTION_HOOKS ) || defined( HAVE_FSFAT_TEST_MEMORY ) || defined( HAVE_FSFAT_TEST_RWLOCK_HOOK )
+	int test_number                             = 0;
+#endif
+
+#if defined( __GNUC__ ) && !defined( LIBFSFAT_DLL_IMPORT )
+	libfsfat_internal_volume_t *internal_volume = NULL;
+	libfsfat_io_handle_t *io_handle             = NULL;
+#endif
+
+	result = fsfat_test_tools_info_handle_write_image_type(
+	          _SYSTEM_STRING( "fsfat_test_tools_info_handle_errors.raw" ),
+	          0,
+	          image_data,
+	          4096 );
+
+	FSFAT_TEST_ASSERT_EQUAL_INT(
+	 "result",
+	 result,
+	 1 );
+
+	notify_stream = file_stream_open(
+	                 _SYSTEM_STRING( "fsfat_test_tools_info_handle_errors.log" ),
+	                 FILE_STREAM_OPEN_WRITE );
+
+	FSFAT_TEST_ASSERT_IS_NOT_NULL(
+	 "notify_stream",
+	 notify_stream );
+
+	result = info_handle_initialize(
+	          &info_handle,
+	          1,
+	          &error );
+
+	FSFAT_TEST_ASSERT_EQUAL_INT(
+	 "result",
+	 result,
+	 1 );
+
+	info_handle->notify_stream = notify_stream;
+
+	result = info_handle_open_input(
+	          info_handle,
+	          _SYSTEM_STRING( "fsfat_test_tools_info_handle_errors.raw" ),
+	          &error );
+
+	FSFAT_TEST_ASSERT_EQUAL_INT(
+	 "result",
+	 result,
+	 1 );
+
+#if defined( __GNUC__ ) && !defined( LIBFSFAT_DLL_IMPORT )
+
+	/* Test signal abort with a volume without an IO handle
+	 */
+	internal_volume            = (libfsfat_internal_volume_t *) info_handle->input_volume;
+	io_handle                  = internal_volume->io_handle;
+	internal_volume->io_handle = NULL;
+
+	result = info_handle_signal_abort(
+	          info_handle,
+	          &error );
+
+	internal_volume->io_handle = io_handle;
+
+	FSFAT_TEST_ASSERT_EQUAL_INT(
+	 "result",
+	 result,
+	 -1 );
+
+	FSFAT_TEST_ASSERT_IS_NOT_NULL(
+	 "error",
+	 error );
+
+	libcerror_error_free(
+	 &error );
+
+#endif /* defined( __GNUC__ ) && !defined( LIBFSFAT_DLL_IMPORT ) */
+
+	/* Test printing a bodyfile entry with a path and a name that are not valid UTF-8
+	 */
+	result = info_handle_set_bodyfile(
+	          info_handle,
+	          _SYSTEM_STRING( "fsfat_test_tools_info_handle_errors.body" ),
+	          &error );
+
+	FSFAT_TEST_ASSERT_EQUAL_INT(
+	 "result",
+	 result,
+	 1 );
+
+	result = libfsfat_volume_get_file_entry_by_identifier(
+	          info_handle->input_volume,
+	          1056,
+	          &file_entry,
+	          &error );
+
+	FSFAT_TEST_ASSERT_EQUAL_INT(
+	 "result",
+	 result,
+	 1 );
+
+#if !defined( HAVE_WIDE_SYSTEM_CHARACTER )
+
+	for( test_number = 0;
+	     test_number < 2;
+	     test_number++ )
+	{
+		result = info_handle_file_entry_value_with_name_fprint(
+		          info_handle,
+		          file_entry,
+		          ( test_number == 0 ) ? "\xff" : "\\",
+		          1,
+		          "\xff",
+		          1,
+		          &error );
+
+		FSFAT_TEST_ASSERT_EQUAL_INT(
+		 "result",
+		 result,
+		 -1 );
+
+		FSFAT_TEST_ASSERT_IS_NOT_NULL(
+		 "error",
+		 error );
+
+		libcerror_error_free(
+		 &error );
+	}
+#endif /* !defined( HAVE_WIDE_SYSTEM_CHARACTER ) */
+
+#if defined( FSFAT_TEST_FUNCTION_HOOKS ) && defined( HAVE_LIBCRYPTO ) && defined( HAVE_OPENSSL_EVP_H ) && defined( HAVE_EVP_MD5 )
+
+	/* Test calculating the MD5 with the update and finalize of the digest failing
+	 */
+	for( test_number = 0;
+	     test_number < 2;
+	     test_number++ )
+	{
+		fsfat_test_evp_digest_attempts_before_fail = test_number;
+
+		result = info_handle_file_entry_calculate_md5(
+		          info_handle,
+		          file_entry,
+		          md5_string,
+		          33,
+		          &error );
+
+		if( fsfat_test_evp_digest_attempts_before_fail != -1 )
+		{
+			fsfat_test_evp_digest_attempts_before_fail = -1;
+		}
+		else
+		{
+			FSFAT_TEST_ASSERT_EQUAL_INT(
+			 "result",
+			 result,
+			 -1 );
+
+			FSFAT_TEST_ASSERT_IS_NOT_NULL(
+			 "error",
+			 error );
+
+			libcerror_error_free(
+			 &error );
+		}
+	}
+	/* Test printing the file system hierarchy with the calculation of the MD5 failing
+	 */
+	fsfat_test_evp_digest_attempts_before_fail = 0;
+
+	result = info_handle_file_system_hierarchy_fprint(
+	          info_handle,
+	          &error );
+
+	if( fsfat_test_evp_digest_attempts_before_fail != -1 )
+	{
+		fsfat_test_evp_digest_attempts_before_fail = -1;
+	}
+	else
+	{
+		FSFAT_TEST_ASSERT_EQUAL_INT(
+		 "result",
+		 result,
+		 -1 );
+
+		FSFAT_TEST_ASSERT_IS_NOT_NULL(
+		 "error",
+		 error );
+
+		libcerror_error_free(
+		 &error );
+	}
+#endif /* defined( FSFAT_TEST_FUNCTION_HOOKS ) && defined( HAVE_LIBCRYPTO ) && defined( HAVE_OPENSSL_EVP_H ) && defined( HAVE_EVP_MD5 ) */
+
+	result = libfsfat_file_entry_free(
+	          &file_entry,
+	          &error );
+
+	FSFAT_TEST_ASSERT_EQUAL_INT(
+	 "result",
+	 result,
+	 1 );
+
+#if defined( HAVE_FSFAT_TEST_MEMORY ) && defined( OPTIMIZATION_DISABLED )
+
+	/* Test printing a timestamp with the allocation and the clear of the POSIX time failing,
+	 * where an optimized build can replace both by a single function
+	 */
+	for( test_number = 0;
+	     test_number < 2;
+	     test_number++ )
+	{
+		if( test_number == 0 )
+		{
+			fsfat_test_malloc_attempts_before_fail = 0;
+		}
+		else
+		{
+			fsfat_test_memset_attempts_before_fail = 0;
+		}
+		result = info_handle_fat_timestamp_value_fprint(
+		          info_handle,
+		          "Timestamp",
+		          1,
+		          &error );
+
+		if( ( fsfat_test_malloc_attempts_before_fail != -1 )
+		 || ( fsfat_test_memset_attempts_before_fail != -1 ) )
+		{
+			fsfat_test_malloc_attempts_before_fail = -1;
+			fsfat_test_memset_attempts_before_fail = -1;
+		}
+		else
+		{
+			FSFAT_TEST_ASSERT_EQUAL_INT(
+			 "result",
+			 result,
+			 -1 );
+
+			FSFAT_TEST_ASSERT_IS_NOT_NULL(
+			 "error",
+			 error );
+
+			libcerror_error_free(
+			 &error );
+		}
+	}
+#endif /* defined( HAVE_FSFAT_TEST_MEMORY ) && defined( OPTIMIZATION_DISABLED ) */
+
+	result = info_handle_free(
+	          &info_handle,
+	          &error );
+
+	FSFAT_TEST_ASSERT_EQUAL_INT(
+	 "result",
+	 result,
+	 1 );
+
+	result = file_stream_close(
+	          notify_stream );
+
+	notify_stream = NULL;
+
+	FSFAT_TEST_ASSERT_EQUAL_INT(
+	 "result",
+	 result,
+	 0 );
+
+#if defined( HAVE_FSFAT_TEST_RWLOCK_HOOK )
+
+	/* Test free with each of the destroys of a lock failing
+	 */
+	for( test_number = 0;
+	     test_number < 16;
+	     test_number++ )
+	{
+		result = info_handle_initialize(
+		          &info_handle,
+		          0,
+		          &error );
+
+		FSFAT_TEST_ASSERT_EQUAL_INT(
+		 "result",
+		 result,
+		 1 );
+
+		result = info_handle_open_input(
+		          info_handle,
+		          _SYSTEM_STRING( "fsfat_test_tools_info_handle_errors.raw" ),
+		          &error );
+
+		FSFAT_TEST_ASSERT_EQUAL_INT(
+		 "result",
+		 result,
+		 1 );
+
+		fsfat_test_pthread_rwlock_destroy_attempts_before_fail = test_number;
+
+		result = info_handle_free(
+		          &info_handle,
+		          &error );
+
+		if( fsfat_test_pthread_rwlock_destroy_attempts_before_fail != -1 )
+		{
+			fsfat_test_pthread_rwlock_destroy_attempts_before_fail = -1;
+
+			FSFAT_TEST_ASSERT_EQUAL_INT(
+			 "result",
+			 result,
+			 1 );
+
+			break;
+		}
+		FSFAT_TEST_ASSERT_EQUAL_INT(
+		 "result",
+		 result,
+		 -1 );
+
+		FSFAT_TEST_ASSERT_IS_NOT_NULL(
+		 "error",
+		 error );
+
+		libcerror_error_free(
+		 &error );
+
+		if( info_handle != NULL )
+		{
+			result = info_handle_free(
+			          &info_handle,
+			          &error );
+
+			FSFAT_TEST_ASSERT_EQUAL_INT(
+			 "result",
+			 result,
+			 1 );
+		}
+	}
+	FSFAT_TEST_ASSERT_LESS_THAN_INT(
+	 "test_number",
+	 test_number,
+	 16 );
+
+#endif /* defined( HAVE_FSFAT_TEST_RWLOCK_HOOK ) */
+
+	remove(
+	 "fsfat_test_tools_info_handle_errors.body" );
+	remove(
+	 "fsfat_test_tools_info_handle_errors.log" );
+	remove(
+	 "fsfat_test_tools_info_handle_errors.raw" );
+
+	return( 1 );
+
+on_error:
+#if defined( HAVE_FSFAT_TEST_RWLOCK_HOOK )
+	fsfat_test_pthread_rwlock_destroy_attempts_before_fail = -1;
+#endif
+#if defined( FSFAT_TEST_FUNCTION_HOOKS ) && defined( HAVE_LIBCRYPTO ) && defined( HAVE_OPENSSL_EVP_H ) && defined( HAVE_EVP_MD5 )
+	fsfat_test_evp_digest_attempts_before_fail = -1;
+#endif
+	if( error != NULL )
+	{
+		libcerror_error_free(
+		 &error );
+	}
+	if( file_entry != NULL )
+	{
+		libfsfat_file_entry_free(
+		 &file_entry,
+		 NULL );
+	}
+	if( info_handle != NULL )
+	{
+		info_handle_free(
+		 &info_handle,
+		 NULL );
+	}
+	if( notify_stream != NULL )
+	{
+		file_stream_close(
+		 notify_stream );
+	}
+	remove(
+	 "fsfat_test_tools_info_handle_errors.body" );
+	remove(
+	 "fsfat_test_tools_info_handle_errors.log" );
+	remove(
+	 "fsfat_test_tools_info_handle_errors.raw" );
+
+	return( 0 );
+}
+
 /* The main program
  */
 #if defined( HAVE_WIDE_SYSTEM_CHARACTER )
@@ -3100,6 +4258,22 @@ int main(
 	FSFAT_TEST_RUN(
 	 "info_handle_helpers",
 	 fsfat_test_tools_info_handle_helpers );
+
+	FSFAT_TEST_RUN(
+	 "info_handle_formats_and_errors",
+	 fsfat_test_tools_info_handle_formats_and_errors );
+
+#if defined( HAVE_FSFAT_TEST_RWLOCK_HOOK )
+
+	FSFAT_TEST_RUN(
+	 "info_handle_failures",
+	 fsfat_test_tools_info_handle_failures );
+
+#endif /* defined( HAVE_FSFAT_TEST_RWLOCK_HOOK ) */
+
+	FSFAT_TEST_RUN(
+	 "info_handle_print_errors",
+	 fsfat_test_tools_info_handle_print_errors );
 
 	FSFAT_TEST_RUN(
 	 "info_handle_volumes",
