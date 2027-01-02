@@ -60,6 +60,25 @@
 #define S_IFREG 0x8000
 #endif
 
+/* The names of the stat info members set by mount_fuse_set_stat_info,
+ * which differ for the stat info structure of macFUSE
+ */
+#if defined( __APPLE__ )
+#define FSFAT_TEST_TOOLS_MOUNT_FUSE_STAT_SIZE              size
+#define FSFAT_TEST_TOOLS_MOUNT_FUSE_STAT_MODE              mode
+#define FSFAT_TEST_TOOLS_MOUNT_FUSE_STAT_NUMBER_OF_LINKS   nlink
+#define FSFAT_TEST_TOOLS_MOUNT_FUSE_STAT_ACCESS_TIME       atimespec.tv_sec
+#define FSFAT_TEST_TOOLS_MOUNT_FUSE_STAT_INODE_CHANGE_TIME ctimespec.tv_sec
+#define FSFAT_TEST_TOOLS_MOUNT_FUSE_STAT_MODIFICATION_TIME mtimespec.tv_sec
+#else
+#define FSFAT_TEST_TOOLS_MOUNT_FUSE_STAT_SIZE              st_size
+#define FSFAT_TEST_TOOLS_MOUNT_FUSE_STAT_MODE              st_mode
+#define FSFAT_TEST_TOOLS_MOUNT_FUSE_STAT_NUMBER_OF_LINKS   st_nlink
+#define FSFAT_TEST_TOOLS_MOUNT_FUSE_STAT_ACCESS_TIME       st_atime
+#define FSFAT_TEST_TOOLS_MOUNT_FUSE_STAT_INODE_CHANGE_TIME st_ctime
+#define FSFAT_TEST_TOOLS_MOUNT_FUSE_STAT_MODIFICATION_TIME st_mtime
+#endif /* defined( __APPLE__ ) */
+
 /* The mount handle used by the mount fuse functions
  */
 mount_handle_t *fsfatmount_mount_handle = NULL;
@@ -207,32 +226,32 @@ int fsfat_test_tools_mount_fuse_set_stat_info(
 
 	FSFAT_TEST_ASSERT_EQUAL_INT64(
 	 "stat_info.st_size",
-	 (int64_t) stat_info.st_size,
+	 (int64_t) stat_info.FSFAT_TEST_TOOLS_MOUNT_FUSE_STAT_SIZE,
 	 (int64_t) 1234 );
 
 	FSFAT_TEST_ASSERT_EQUAL_INT(
 	 "stat_info.st_mode",
-	 (int) stat_info.st_mode,
+	 (int) stat_info.FSFAT_TEST_TOOLS_MOUNT_FUSE_STAT_MODE,
 	 (int) ( S_IFREG | 0444 ) );
 
 	FSFAT_TEST_ASSERT_EQUAL_INT(
 	 "stat_info.st_nlink",
-	 (int) stat_info.st_nlink,
+	 (int) stat_info.FSFAT_TEST_TOOLS_MOUNT_FUSE_STAT_NUMBER_OF_LINKS,
 	 1 );
 
 	FSFAT_TEST_ASSERT_EQUAL_INT64(
 	 "stat_info.st_atime",
-	 (int64_t) stat_info.st_atime,
+	 (int64_t) stat_info.FSFAT_TEST_TOOLS_MOUNT_FUSE_STAT_ACCESS_TIME,
 	 (int64_t) 1 );
 
 	FSFAT_TEST_ASSERT_EQUAL_INT64(
 	 "stat_info.st_ctime",
-	 (int64_t) stat_info.st_ctime,
+	 (int64_t) stat_info.FSFAT_TEST_TOOLS_MOUNT_FUSE_STAT_INODE_CHANGE_TIME,
 	 (int64_t) 2 );
 
 	FSFAT_TEST_ASSERT_EQUAL_INT64(
 	 "stat_info.st_mtime",
-	 (int64_t) stat_info.st_mtime,
+	 (int64_t) stat_info.FSFAT_TEST_TOOLS_MOUNT_FUSE_STAT_MODIFICATION_TIME,
 	 (int64_t) 3 );
 
 	result = mount_fuse_set_stat_info(
@@ -251,7 +270,7 @@ int fsfat_test_tools_mount_fuse_set_stat_info(
 
 	FSFAT_TEST_ASSERT_EQUAL_INT(
 	 "stat_info.st_nlink",
-	 (int) stat_info.st_nlink,
+	 (int) stat_info.FSFAT_TEST_TOOLS_MOUNT_FUSE_STAT_NUMBER_OF_LINKS,
 	 2 );
 
 	/* Test error cases
@@ -359,12 +378,12 @@ int fsfat_test_tools_mount_fuse_filldir(
 
 	FSFAT_TEST_ASSERT_EQUAL_INT64(
 	 "stat_info.st_size",
-	 (int64_t) stat_info.st_size,
+	 (int64_t) stat_info.FSFAT_TEST_TOOLS_MOUNT_FUSE_STAT_SIZE,
 	 (int64_t) 5 );
 
 	FSFAT_TEST_ASSERT_EQUAL_INT(
 	 "stat_info.st_mode",
-	 (int) stat_info.st_mode,
+	 (int) stat_info.FSFAT_TEST_TOOLS_MOUNT_FUSE_STAT_MODE,
 	 (int) ( S_IFREG | 0444 ) );
 
 	/* Test error cases
@@ -1100,12 +1119,12 @@ int fsfat_test_tools_mount_fuse_getattr(
 
 	FSFAT_TEST_ASSERT_EQUAL_INT64(
 	 "stat_info.st_size",
-	 (int64_t) stat_info.st_size,
+	 (int64_t) stat_info.FSFAT_TEST_TOOLS_MOUNT_FUSE_STAT_SIZE,
 	 (int64_t) 5 );
 
 	FSFAT_TEST_ASSERT_EQUAL_INT(
 	 "stat_info.st_mode",
-	 (int) stat_info.st_mode,
+	 (int) stat_info.FSFAT_TEST_TOOLS_MOUNT_FUSE_STAT_MODE,
 	 (int) ( S_IFREG | 0444 ) );
 
 	result = fsfat_test_tools_mount_fuse_call_getattr(
@@ -1119,7 +1138,7 @@ int fsfat_test_tools_mount_fuse_getattr(
 
 	FSFAT_TEST_ASSERT_EQUAL_INT(
 	 "stat_info.st_mode",
-	 (int) stat_info.st_mode,
+	 (int) stat_info.FSFAT_TEST_TOOLS_MOUNT_FUSE_STAT_MODE,
 	 (int) ( S_IFDIR | 0555 ) );
 
 	/* Test error cases
