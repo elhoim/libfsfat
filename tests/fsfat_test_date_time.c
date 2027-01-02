@@ -273,6 +273,27 @@ int fsfat_test_date_time_get_timestamp(
 	 fat_timestamp,
 	 (uint64_t) 5040000 );
 
+	/* Test 1980-04-01 00:00:00.000, which follows the 31 days of January and March
+	 * and the 29 days of February of a leap year
+	 */
+	result = libfsfat_date_time_get_timestamp(
+	          0x0081,
+	          0x0000,
+	          0x0000,
+	          0x0000,
+	          &fat_timestamp,
+	          &error );
+
+	FSFAT_TEST_ASSERT_EQUAL_INT(
+	 "result",
+	 result,
+	 1 );
+
+	FSFAT_TEST_ASSERT_EQUAL_UINT64(
+	 "fat_timestamp",
+	 fat_timestamp,
+	 (uint64_t) 786240000 );
+
 	/* Test 1980-01-01 12:00:00.000 with an invalid UTC offset
 	 */
 	result = libfsfat_date_time_get_timestamp(

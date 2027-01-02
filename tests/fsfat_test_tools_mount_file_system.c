@@ -31,6 +31,7 @@
 #include <stdlib.h>
 #endif
 
+#include "fsfat_test_function_hooks.h"
 #include "fsfat_test_functions.h"
 #include "fsfat_test_libbfio.h"
 #include "fsfat_test_libcerror.h"
@@ -41,6 +42,10 @@
 #include "fsfat_test_unused.h"
 
 #include "../fsfattools/mount_file_system.h"
+
+#if defined( __GNUC__ ) && !defined( LIBFSFAT_DLL_IMPORT )
+#include "../libfsfat/libfsfat_volume.h"
+#endif
 
 #if !defined( LIBFSFAT_HAVE_BFIO )
 
@@ -1164,6 +1169,179 @@ on_error:
 	return( 0 );
 }
 
+#if defined( FSFAT_TEST_FUNCTION_HOOKS ) && defined( HAVE_CLOCK_GETTIME )
+
+/* Tests the mount_file_system_initialize function with clock_gettime failing
+ * Returns 1 if successful or 0 if not
+ */
+int fsfat_test_tools_mount_file_system_initialize_clock_failure(
+     void )
+{
+	libcerror_error_t *error         = NULL;
+	mount_file_system_t *file_system = NULL;
+	int result                       = 0;
+
+	fsfat_test_clock_gettime_attempts_before_fail = 0;
+
+	result = mount_file_system_initialize(
+	          &file_system,
+	          &error );
+
+	if( fsfat_test_clock_gettime_attempts_before_fail != -1 )
+	{
+		fsfat_test_clock_gettime_attempts_before_fail = -1;
+
+		mount_file_system_free(
+		 &file_system,
+		 NULL );
+	}
+	else
+	{
+		FSFAT_TEST_ASSERT_EQUAL_INT(
+		 "result",
+		 result,
+		 -1 );
+
+		FSFAT_TEST_ASSERT_IS_NULL(
+		 "file_system",
+		 file_system );
+
+		FSFAT_TEST_ASSERT_IS_NOT_NULL(
+		 "error",
+		 error );
+
+		libcerror_error_free(
+		 &error );
+	}
+	return( 1 );
+
+on_error:
+	fsfat_test_clock_gettime_attempts_before_fail = -1;
+
+	if( error != NULL )
+	{
+		libcerror_error_free(
+		 &error );
+	}
+	if( file_system != NULL )
+	{
+		mount_file_system_free(
+		 &file_system,
+		 NULL );
+	}
+	return( 0 );
+}
+
+#endif /* defined( FSFAT_TEST_FUNCTION_HOOKS ) && defined( HAVE_CLOCK_GETTIME ) */
+
+#if defined( __GNUC__ ) && !defined( LIBFSFAT_DLL_IMPORT )
+
+/* Tests the mount_file_system_signal_abort function with a volume that cannot be signalled
+ * Returns 1 if successful or 0 if not
+ */
+int fsfat_test_tools_mount_file_system_signal_abort_failure(
+     void )
+{
+	libcerror_error_t *error                    = NULL;
+	libfsfat_internal_volume_t *internal_volume = NULL;
+	libfsfat_io_handle_t *io_handle             = NULL;
+	libfsfat_volume_t *volume                   = NULL;
+	mount_file_system_t *file_system            = NULL;
+	int result                                  = 0;
+
+	result = mount_file_system_initialize(
+	          &file_system,
+	          &error );
+
+	FSFAT_TEST_ASSERT_EQUAL_INT(
+	 "result",
+	 result,
+	 1 );
+
+	result = libfsfat_volume_initialize(
+	          &volume,
+	          &error );
+
+	FSFAT_TEST_ASSERT_EQUAL_INT(
+	 "result",
+	 result,
+	 1 );
+
+	result = mount_file_system_set_volume(
+	          file_system,
+	          volume,
+	          &error );
+
+	FSFAT_TEST_ASSERT_EQUAL_INT(
+	 "result",
+	 result,
+	 1 );
+
+	internal_volume            = (libfsfat_internal_volume_t *) volume;
+	io_handle                  = internal_volume->io_handle;
+	internal_volume->io_handle = NULL;
+
+	result = mount_file_system_signal_abort(
+	          file_system,
+	          &error );
+
+	internal_volume->io_handle = io_handle;
+
+	FSFAT_TEST_ASSERT_EQUAL_INT(
+	 "result",
+	 result,
+	 -1 );
+
+	FSFAT_TEST_ASSERT_IS_NOT_NULL(
+	 "error",
+	 error );
+
+	libcerror_error_free(
+	 &error );
+
+	result = libfsfat_volume_free(
+	          &volume,
+	          &error );
+
+	FSFAT_TEST_ASSERT_EQUAL_INT(
+	 "result",
+	 result,
+	 1 );
+
+	result = mount_file_system_free(
+	          &file_system,
+	          &error );
+
+	FSFAT_TEST_ASSERT_EQUAL_INT(
+	 "result",
+	 result,
+	 1 );
+
+	return( 1 );
+
+on_error:
+	if( error != NULL )
+	{
+		libcerror_error_free(
+		 &error );
+	}
+	if( volume != NULL )
+	{
+		libfsfat_volume_free(
+		 &volume,
+		 NULL );
+	}
+	if( file_system != NULL )
+	{
+		mount_file_system_free(
+		 &file_system,
+		 NULL );
+	}
+	return( 0 );
+}
+
+#endif /* defined( __GNUC__ ) && !defined( LIBFSFAT_DLL_IMPORT ) */
+
 /* The main program
  */
 #if defined( HAVE_WIDE_SYSTEM_CHARACTER )
@@ -1194,6 +1372,22 @@ int main(
 	FSFAT_TEST_RUN(
 	 "mount_file_system_file_entries",
 	 fsfat_test_tools_mount_file_system_file_entries );
+
+#if defined( FSFAT_TEST_FUNCTION_HOOKS ) && defined( HAVE_CLOCK_GETTIME )
+
+	FSFAT_TEST_RUN(
+	 "mount_file_system_initialize_clock_failure",
+	 fsfat_test_tools_mount_file_system_initialize_clock_failure );
+
+#endif /* defined( FSFAT_TEST_FUNCTION_HOOKS ) && defined( HAVE_CLOCK_GETTIME ) */
+
+#if defined( __GNUC__ ) && !defined( LIBFSFAT_DLL_IMPORT )
+
+	FSFAT_TEST_RUN(
+	 "mount_file_system_signal_abort_failure",
+	 fsfat_test_tools_mount_file_system_signal_abort_failure );
+
+#endif /* defined( __GNUC__ ) && !defined( LIBFSFAT_DLL_IMPORT ) */
 
 	return( EXIT_SUCCESS );
 

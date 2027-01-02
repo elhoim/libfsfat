@@ -29,6 +29,7 @@
 #include <stdlib.h>
 #endif
 
+#include "fsfat_test_function_hooks.h"
 #include "fsfat_test_functions.h"
 #include "fsfat_test_libbfio.h"
 #include "fsfat_test_libcerror.h"
@@ -2962,6 +2963,2704 @@ on_error:
 	return( 0 );
 }
 
+/* Tests the libfsfat_file_system_read_directory and read_directory_by_range functions
+ * with directory entries that are not valid
+ * Returns 1 if successful or 0 if not
+ */
+int fsfat_test_file_system_corrupted_directory(
+     void )
+{
+	/* Per test case: the expected number of file entries of read_directory and
+	 * read_directory_by_range, where -1 represents an error, and the first bytes of up to
+	 * 3 directory entries: entry type or first character, the second byte and the byte
+	 * at offset 11 that contains the attribute flags
+	 * A directory read by range has no self or parent entry and no exFAT entry sets
+	 */
+	int test_cases[ 13 ][ 11 ] = {
+		/* Duplicate self "." entry */
+		{ -1, 2, '.', ' ', 0x10, '.', ' ', 0x10, 0, 0, 0 },
+		/* Duplicate parent ".." entry */
+		{ -1, 2, '.', '.', 0x10, '.', '.', 0x10, 0, 0, 0 },
+		/* Duplicate volume label */
+		{ -1, -1, 'A', 'B', 0x08, 'C', 'D', 0x08, 0, 0, 0 },
+		/* VFAT long name with a missing sequence number */
+		{ -1, -1, 0x43, 'a', 0x0f, 0x01, 'b', 0x0f, 0, 0, 0 },
+		/* VFAT long name that is started again */
+		{ 1, 1, 0x41, 'a', 0x0f, 0x41, 'b', 0x0f, 'F', 'G', 0x20 },
+		/* VFAT long name without a short name at the end of the directory */
+		{ 0, 0, 0x41, 'a', 0x0f, 0, 0, 0, 0, 0, 0 },
+		/* exFAT data stream without a file entry */
+		{ -1, 0, 0xc0, 0x01, 0, 0, 0, 0, 0, 0, 0 },
+		/* exFAT duplicate data stream */
+		{ -1, 0, 0x85, 0x02, 0, 0xc0, 0x01, 0, 0xc0, 0x01, 0 },
+		/* exFAT file name without a file entry */
+		{ -1, 0, 0xc1, 0x00, 0, 0, 0, 0, 0, 0, 0 },
+		/* exFAT duplicate volume label */
+		{ -1, 0, 0x83, 0x00, 0, 0x83, 0x00, 0, 0, 0, 0 },
+		/* Unallocated entry followed by a file */
+		{ 1, 1, 0xe5, 'a', 0x20, 'F', 'G', 0x20, 0, 0, 0 },
+		/* A single self entry */
+		{ 0, 1, '.', ' ', 0x10, 0, 0, 0, 0, 0, 0 },
+		/* A single parent entry */
+		{ 0, 1, '.', '.', 0x10, 0, 0, 0, 0, 0, 0 } };
+
+	uint8_t image_data[ 4096 ];
+
+	libbfio_handle_t *file_io_handle    = NULL;
+	libcerror_error_t *error            = NULL;
+	libfsfat_directory_t *directory     = NULL;
+	libfsfat_file_system_t *file_system = NULL;
+	libfsfat_io_handle_t *io_handle     = NULL;
+	uint8_t *entry                      = NULL;
+	int entry_index                     = 0;
+	int function_index                  = 0;
+	int is_exfat                        = 0;
+	int number_of_file_entries          = 0;
+	int result                          = 0;
+	int test_number                     = 0;
+
+	result = libfsfat_io_handle_initialize(
+	          &io_handle,
+	          &error );
+
+	FSFAT_TEST_ASSERT_EQUAL_INT(
+	 "result",
+	 result,
+	 1 );
+
+	io_handle->bytes_per_sector         = 512;
+	io_handle->cluster_block_size       = 512;
+	io_handle->total_number_of_clusters = 8;
+	io_handle->first_cluster_offset     = 0x0600;
+	io_handle->volume_size              = 4096;
+
+	result = fsfat_test_open_file_io_handle(
+	          &file_io_handle,
+	          image_data,
+	          4096,
+	          &error );
+
+	FSFAT_TEST_ASSERT_EQUAL_INT(
+	 "result",
+	 result,
+	 1 );
+
+	for( test_number = 0;
+	     test_number < 13;
+	     test_number++ )
+	{
+		memory_set(
+		 image_data,
+		 0,
+		 4096 );
+
+		byte_stream_copy_from_uint16_little_endian(
+		 &( image_data[ 0x0204 ] ),
+		 0xffff );
+
+		is_exfat = ( test_cases[ test_number ][ 2 ] == 0x83 )
+		        || ( test_cases[ test_number ][ 2 ] == 0x85 )
+		        || ( test_cases[ test_number ][ 2 ] == 0xc0 )
+		        || ( test_cases[ test_number ][ 2 ] == 0xc1 );
+
+		io_handle->file_system_format = is_exfat ? LIBFSFAT_FILE_SYSTEM_FORMAT_EXFAT : LIBFSFAT_FILE_SYSTEM_FORMAT_FAT16;
+
+		for( entry_index = 0;
+		     entry_index < 3;
+		     entry_index++ )
+		{
+			if( test_cases[ test_number ][ 2 + ( entry_index * 3 ) ] == 0 )
+			{
+				break;
+			}
+			entry = &( image_data[ 0x0600 + ( entry_index * 32 ) ] );
+
+			if( is_exfat == 0 )
+			{
+				memory_set(
+				 entry,
+				 ' ',
+				 11 );
+			}
+			entry[ 0 ]  = (uint8_t) test_cases[ test_number ][ 2 + ( entry_index * 3 ) ];
+			entry[ 1 ]  = (uint8_t) test_cases[ test_number ][ 3 + ( entry_index * 3 ) ];
+			entry[ 11 ] = (uint8_t) test_cases[ test_number ][ 4 + ( entry_index * 3 ) ];
+		}
+		result = libfsfat_file_system_initialize(
+		          &file_system,
+		          io_handle,
+		          &error );
+
+		FSFAT_TEST_ASSERT_EQUAL_INT(
+		 "result",
+		 result,
+		 1 );
+
+		result = libfsfat_file_system_read_allocation_table(
+		          file_system,
+		          file_io_handle,
+		          0x0200,
+		          512,
+		          &error );
+
+		FSFAT_TEST_ASSERT_EQUAL_INT(
+		 "result",
+		 result,
+		 1 );
+
+		for( function_index = 0;
+		     function_index < 2;
+		     function_index++ )
+		{
+			if( function_index == 0 )
+			{
+				result = libfsfat_file_system_read_directory(
+				          file_system,
+				          file_io_handle,
+				          2,
+				          &directory,
+				          &error );
+			}
+			else
+			{
+				result = libfsfat_file_system_read_directory_by_range(
+				          file_system,
+				          file_io_handle,
+				          0x0600,
+				          512,
+				          &directory,
+				          &error );
+			}
+			if( test_cases[ test_number ][ function_index ] >= 0 )
+			{
+				FSFAT_TEST_ASSERT_EQUAL_INT(
+				 "result",
+				 result,
+				 1 );
+
+				result = libfsfat_directory_get_number_of_file_entries(
+				          directory,
+				          &number_of_file_entries,
+				          &error );
+
+				FSFAT_TEST_ASSERT_EQUAL_INT(
+				 "result",
+				 result,
+				 1 );
+
+				FSFAT_TEST_ASSERT_EQUAL_INT(
+				 "number_of_file_entries",
+				 number_of_file_entries,
+				 test_cases[ test_number ][ function_index ] );
+
+				result = libfsfat_directory_free(
+				          &directory,
+				          &error );
+
+				FSFAT_TEST_ASSERT_EQUAL_INT(
+				 "result",
+				 result,
+				 1 );
+			}
+			else
+			{
+				FSFAT_TEST_ASSERT_EQUAL_INT(
+				 "result",
+				 result,
+				 -1 );
+
+				FSFAT_TEST_ASSERT_IS_NULL(
+				 "directory",
+				 directory );
+
+				FSFAT_TEST_ASSERT_IS_NOT_NULL(
+				 "error",
+				 error );
+
+				libcerror_error_free(
+				 &error );
+			}
+		}
+		result = libfsfat_file_system_free(
+		          &file_system,
+		          &error );
+
+		FSFAT_TEST_ASSERT_EQUAL_INT(
+		 "result",
+		 result,
+		 1 );
+	}
+	/* Test a directory of which the cluster chain refers to itself
+	 */
+	memory_set(
+	 image_data,
+	 0,
+	 4096 );
+
+	memory_set(
+	 &( image_data[ 0x0600 ] ),
+	 0xe5,
+	 512 );
+
+	byte_stream_copy_from_uint16_little_endian(
+	 &( image_data[ 0x0204 ] ),
+	 2 );
+
+	io_handle->file_system_format = LIBFSFAT_FILE_SYSTEM_FORMAT_FAT16;
+
+	result = libfsfat_file_system_initialize(
+	          &file_system,
+	          io_handle,
+	          &error );
+
+	FSFAT_TEST_ASSERT_EQUAL_INT(
+	 "result",
+	 result,
+	 1 );
+
+	result = libfsfat_file_system_read_allocation_table(
+	          file_system,
+	          file_io_handle,
+	          0x0200,
+	          512,
+	          &error );
+
+	FSFAT_TEST_ASSERT_EQUAL_INT(
+	 "result",
+	 result,
+	 1 );
+
+	result = libfsfat_file_system_read_directory(
+	          file_system,
+	          file_io_handle,
+	          2,
+	          &directory,
+	          &error );
+
+	FSFAT_TEST_ASSERT_EQUAL_INT(
+	 "result",
+	 result,
+	 -1 );
+
+	FSFAT_TEST_ASSERT_IS_NULL(
+	 "directory",
+	 directory );
+
+	libcerror_error_free(
+	 &error );
+
+	result = libfsfat_file_system_free(
+	          &file_system,
+	          &error );
+
+	FSFAT_TEST_ASSERT_EQUAL_INT(
+	 "result",
+	 result,
+	 1 );
+
+	/* Test a directory of which the cluster chain continues outside the allocation table
+	 */
+	memory_set(
+	 &( image_data[ 0x0a00 ] ),
+	 0xe5,
+	 512 );
+
+	byte_stream_copy_from_uint16_little_endian(
+	 &( image_data[ 0x0204 ] ),
+	 4 );
+
+	io_handle->total_number_of_clusters = 4;
+
+	result = libfsfat_file_system_initialize(
+	          &file_system,
+	          io_handle,
+	          &error );
+
+	FSFAT_TEST_ASSERT_EQUAL_INT(
+	 "result",
+	 result,
+	 1 );
+
+	result = libfsfat_file_system_read_allocation_table(
+	          file_system,
+	          file_io_handle,
+	          0x0200,
+	          16,
+	          &error );
+
+	FSFAT_TEST_ASSERT_EQUAL_INT(
+	 "result",
+	 result,
+	 1 );
+
+	result = libfsfat_file_system_read_directory(
+	          file_system,
+	          file_io_handle,
+	          2,
+	          &directory,
+	          &error );
+
+	FSFAT_TEST_ASSERT_EQUAL_INT(
+	 "result",
+	 result,
+	 -1 );
+
+	FSFAT_TEST_ASSERT_IS_NULL(
+	 "directory",
+	 directory );
+
+	libcerror_error_free(
+	 &error );
+
+	/* Test an unsupported file system format
+	 */
+	io_handle->file_system_format = 0;
+
+	result = libfsfat_file_system_read_directory(
+	          file_system,
+	          file_io_handle,
+	          2,
+	          &directory,
+	          &error );
+
+	FSFAT_TEST_ASSERT_EQUAL_INT(
+	 "result",
+	 result,
+	 -1 );
+
+	FSFAT_TEST_ASSERT_IS_NULL(
+	 "directory",
+	 directory );
+
+	libcerror_error_free(
+	 &error );
+
+	result = libfsfat_file_system_free(
+	          &file_system,
+	          &error );
+
+	FSFAT_TEST_ASSERT_EQUAL_INT(
+	 "result",
+	 result,
+	 1 );
+
+	result = fsfat_test_close_file_io_handle(
+	          &file_io_handle,
+	          &error );
+
+	FSFAT_TEST_ASSERT_EQUAL_INT(
+	 "result",
+	 result,
+	 0 );
+
+	result = libfsfat_io_handle_free(
+	          &io_handle,
+	          &error );
+
+	FSFAT_TEST_ASSERT_EQUAL_INT(
+	 "result",
+	 result,
+	 1 );
+
+	return( 1 );
+
+on_error:
+	if( error != NULL )
+	{
+		libcerror_error_free(
+		 &error );
+	}
+	if( directory != NULL )
+	{
+		libfsfat_directory_free(
+		 &directory,
+		 NULL );
+	}
+	if( file_system != NULL )
+	{
+		libfsfat_file_system_free(
+		 &file_system,
+		 NULL );
+	}
+	if( file_io_handle != NULL )
+	{
+		libbfio_handle_free(
+		 &file_io_handle,
+		 NULL );
+	}
+	if( io_handle != NULL )
+	{
+		libfsfat_io_handle_free(
+		 &io_handle,
+		 NULL );
+	}
+	return( 0 );
+}
+
+/* Tests the libfsfat_file_system functions with a file system without an IO handle
+ * Returns 1 if successful or 0 if not
+ */
+int fsfat_test_file_system_missing_io_handle(
+     void )
+{
+	libcerror_error_t *error                    = NULL;
+	libfdata_stream_t *data_stream              = NULL;
+	libfsfat_directory_t *directory             = NULL;
+	libfsfat_directory_entry_t *directory_entry = NULL;
+	libfsfat_file_entry_t *file_entry           = NULL;
+	libfsfat_file_system_t *file_system         = NULL;
+	libfsfat_io_handle_t *io_handle             = NULL;
+	int result                                  = 0;
+	int test_number                             = 0;
+
+	result = libfsfat_io_handle_initialize(
+	          &io_handle,
+	          &error );
+
+	FSFAT_TEST_ASSERT_EQUAL_INT(
+	 "result",
+	 result,
+	 1 );
+
+	result = libfsfat_file_system_initialize(
+	          &file_system,
+	          io_handle,
+	          &error );
+
+	FSFAT_TEST_ASSERT_EQUAL_INT(
+	 "result",
+	 result,
+	 1 );
+
+	result = libfsfat_file_system_read_directory_entry_by_identifier(
+	          file_system,
+	          NULL,
+	          512,
+	          NULL,
+	          &error );
+
+	FSFAT_TEST_ASSERT_EQUAL_INT(
+	 "result",
+	 result,
+	 -1 );
+
+	FSFAT_TEST_ASSERT_IS_NOT_NULL(
+	 "error",
+	 error );
+
+	libcerror_error_free(
+	 &error );
+
+	file_system->io_handle = NULL;
+
+	for( test_number = 0;
+	     test_number < 8;
+	     test_number++ )
+	{
+		switch( test_number )
+		{
+			case 0:
+				result = libfsfat_file_system_read_allocation_table(
+				          file_system,
+				          NULL,
+				          0,
+				          512,
+				          &error );
+				break;
+
+			case 1:
+				result = libfsfat_file_system_read_directory(
+				          file_system,
+				          NULL,
+				          2,
+				          &directory,
+				          &error );
+				break;
+
+			case 2:
+				result = libfsfat_file_system_read_directory_by_range(
+				          file_system,
+				          NULL,
+				          0,
+				          512,
+				          &directory,
+				          &error );
+				break;
+
+			case 3:
+				result = libfsfat_file_system_read_directory_entry_by_identifier(
+				          file_system,
+				          NULL,
+				          512,
+				          &directory_entry,
+				          &error );
+				break;
+
+			case 4:
+				result = libfsfat_file_system_read_root_directory(
+				          file_system,
+				          NULL,
+				          0,
+				          512,
+				          0,
+				          &error );
+				break;
+
+			case 5:
+				result = libfsfat_file_system_get_data_stream(
+				          file_system,
+				          2,
+				          512,
+				          0,
+				          NULL,
+				          &data_stream,
+				          &error );
+				break;
+
+			case 6:
+				result = libfsfat_file_system_get_root_directory(
+				          file_system,
+				          NULL,
+				          &file_entry,
+				          &error );
+				break;
+
+			default:
+				result = libfsfat_file_system_get_file_entry_by_identifier(
+				          file_system,
+				          NULL,
+				          512,
+				          &file_entry,
+				          &error );
+				break;
+		}
+		FSFAT_TEST_ASSERT_EQUAL_INT(
+		 "result",
+		 result,
+		 -1 );
+
+		FSFAT_TEST_ASSERT_IS_NOT_NULL(
+		 "error",
+		 error );
+
+		libcerror_error_free(
+		 &error );
+
+		FSFAT_TEST_ASSERT_IS_NULL(
+		 "data_stream",
+		 data_stream );
+
+		FSFAT_TEST_ASSERT_IS_NULL(
+		 "directory",
+		 directory );
+
+		FSFAT_TEST_ASSERT_IS_NULL(
+		 "directory_entry",
+		 directory_entry );
+
+		FSFAT_TEST_ASSERT_IS_NULL(
+		 "file_entry",
+		 file_entry );
+	}
+	result = libfsfat_file_system_free(
+	          &file_system,
+	          &error );
+
+	FSFAT_TEST_ASSERT_EQUAL_INT(
+	 "result",
+	 result,
+	 1 );
+
+	result = libfsfat_io_handle_free(
+	          &io_handle,
+	          &error );
+
+	FSFAT_TEST_ASSERT_EQUAL_INT(
+	 "result",
+	 result,
+	 1 );
+
+	return( 1 );
+
+on_error:
+	if( error != NULL )
+	{
+		libcerror_error_free(
+		 &error );
+	}
+	if( file_system != NULL )
+	{
+		libfsfat_file_system_free(
+		 &file_system,
+		 NULL );
+	}
+	if( io_handle != NULL )
+	{
+		libfsfat_io_handle_free(
+		 &io_handle,
+		 NULL );
+	}
+	return( 0 );
+}
+
+/* Tests the libfsfat_file_system_get_data_stream and read_directory_entry_by_identifier functions
+ * with cluster chains and directory entry sets that are not valid
+ * Returns 1 if successful or 0 if not
+ */
+int fsfat_test_file_system_entry_sets(
+     void )
+{
+	uint8_t image_data[ 4096 ];
+	uint8_t utf8_name[ 16 ];
+
+	libbfio_handle_t *file_io_handle            = NULL;
+	libcdata_array_t *data_extents_array        = NULL;
+	libcerror_error_t *error                    = NULL;
+	libfdata_stream_t *data_stream              = NULL;
+	libfsfat_directory_entry_t *directory_entry = NULL;
+	libfsfat_file_system_t *file_system         = NULL;
+	libfsfat_io_handle_t *io_handle             = NULL;
+	int entry_index                             = 0;
+	int result                                  = 0;
+	int test_number                             = 0;
+
+	result = libfsfat_io_handle_initialize(
+	          &io_handle,
+	          &error );
+
+	FSFAT_TEST_ASSERT_EQUAL_INT(
+	 "result",
+	 result,
+	 1 );
+
+	/* The first cluster is set to offset 0 so that cluster number 4 starts at offset 1024
+	 */
+	io_handle->bytes_per_sector     = 512;
+	io_handle->cluster_block_size   = 512;
+	io_handle->first_cluster_offset = 0;
+	io_handle->volume_size          = 4096;
+
+	result = fsfat_test_open_file_io_handle(
+	          &file_io_handle,
+	          image_data,
+	          4096,
+	          &error );
+
+	FSFAT_TEST_ASSERT_EQUAL_INT(
+	 "result",
+	 result,
+	 1 );
+
+	for( test_number = 0;
+	     test_number < 7;
+	     test_number++ )
+	{
+		memory_set(
+		 image_data,
+		 0,
+		 4096 );
+
+		io_handle->file_system_format       = LIBFSFAT_FILE_SYSTEM_FORMAT_EXFAT;
+		io_handle->total_number_of_clusters = 16;
+
+		/* exFAT file entry in the last directory entry of cluster 4,
+		 * with its data stream and file name in cluster 5
+		 */
+		image_data[ 0x05e0 ] = 0x85;
+		image_data[ 0x05e1 ] = 0x02;
+
+		image_data[ 0x0600 ] = 0xc0;
+		image_data[ 0x0601 ] = 0x03;
+		image_data[ 0x0603 ] = 2;
+		image_data[ 0x0608 ] = 7;
+		image_data[ 0x0614 ] = 6;
+		image_data[ 0x0618 ] = 9;
+
+		image_data[ 0x0620 ] = 0xc1;
+		image_data[ 0x0622 ] = 'a';
+		image_data[ 0x0624 ] = 'b';
+
+		/* The next file entry
+		 */
+		image_data[ 0x0640 ] = 0x85;
+
+		byte_stream_copy_from_uint32_little_endian(
+		 &( image_data[ 0x0200 + ( 4 * 4 ) ] ),
+		 5 );
+
+		if( test_number == 1 )
+		{
+			/* Duplicate data stream, followed by the file name and the next file entry
+			 */
+			memory_copy(
+			 &( image_data[ 0x0660 ] ),
+			 &( image_data[ 0x0640 ] ),
+			 32 );
+			memory_copy(
+			 &( image_data[ 0x0640 ] ),
+			 &( image_data[ 0x0620 ] ),
+			 32 );
+			memory_copy(
+			 &( image_data[ 0x0620 ] ),
+			 &( image_data[ 0x0600 ] ),
+			 32 );
+		}
+		else if( test_number == 2 )
+		{
+			/* Cluster number 8 is outside the allocation table
+			 */
+			io_handle->total_number_of_clusters = 8;
+
+			byte_stream_copy_from_uint32_little_endian(
+			 &( image_data[ 0x0200 + ( 4 * 4 ) ] ),
+			 8 );
+
+			memory_copy(
+			 &( image_data[ 0x0c00 ] ),
+			 &( image_data[ 0x0620 ] ),
+			 32 );
+
+			for( entry_index = 1;
+			     entry_index < 16;
+			     entry_index++ )
+			{
+				memory_copy(
+				 &( image_data[ 0x0c00 + ( entry_index * 32 ) ] ),
+				 &( image_data[ 0x0c00 ] ),
+				 32 );
+			}
+		}
+		else if( test_number >= 3 )
+		{
+			io_handle->file_system_format = LIBFSFAT_FILE_SYSTEM_FORMAT_FAT32;
+
+			memory_set(
+			 image_data,
+			 0,
+			 4096 );
+
+			memory_set(
+			 &( image_data[ 0x0440 ] ),
+			 ' ',
+			 11 );
+
+			image_data[ 0x0440 ] = 'A';
+			image_data[ 0x044b ] = 0x20;
+
+			/* VFAT long name entries
+			 */
+			image_data[ 0x0420 ] = 0x01;
+			image_data[ 0x0421 ] = 'b';
+			image_data[ 0x042b ] = 0x0f;
+			image_data[ 0x0400 ] = 0x43;
+			image_data[ 0x040b ] = 0x0f;
+
+			if( test_number == 4 )
+			{
+				/* Volume label
+				 */
+				image_data[ 0x044b ] = 0x08;
+			}
+			else if( test_number == 5 )
+			{
+				/* Empty entry
+				 */
+				memory_set(
+				 &( image_data[ 0x0440 ] ),
+				 0,
+				 32 );
+			}
+			else if( test_number == 6 )
+			{
+				/* The identifier refers to a VFAT long name entry
+				 */
+				memory_copy(
+				 &( image_data[ 0x0440 ] ),
+				 &( image_data[ 0x0420 ] ),
+				 32 );
+			}
+		}
+		result = libfsfat_file_system_initialize(
+		          &file_system,
+		          io_handle,
+		          &error );
+
+		FSFAT_TEST_ASSERT_EQUAL_INT(
+		 "result",
+		 result,
+		 1 );
+
+		result = libfsfat_file_system_read_allocation_table(
+		          file_system,
+		          file_io_handle,
+		          0x0200,
+		          32,
+		          &error );
+
+		FSFAT_TEST_ASSERT_EQUAL_INT(
+		 "result",
+		 result,
+		 1 );
+
+		result = libfsfat_file_system_read_directory_entry_by_identifier(
+		          file_system,
+		          file_io_handle,
+		          ( test_number < 3 ) ? 0x05e0 : 0x0440,
+		          &directory_entry,
+		          &error );
+
+		if( test_number == 0 )
+		{
+			FSFAT_TEST_ASSERT_EQUAL_INT(
+			 "result",
+			 result,
+			 1 );
+
+			FSFAT_TEST_ASSERT_IS_NULL(
+			 "error",
+			 error );
+
+			FSFAT_TEST_ASSERT_EQUAL_UINT64(
+			 "directory_entry->data_size",
+			 directory_entry->data_size,
+			 (uint64_t) 9 );
+
+			FSFAT_TEST_ASSERT_EQUAL_UINT32(
+			 "directory_entry->data_start_cluster",
+			 directory_entry->data_start_cluster,
+			 (uint32_t) 6 );
+
+			result = libfsfat_directory_entry_get_utf8_name(
+			          directory_entry,
+			          utf8_name,
+			          16,
+			          &error );
+
+			FSFAT_TEST_ASSERT_EQUAL_INT(
+			 "result",
+			 result,
+			 1 );
+
+			result = memory_compare(
+			          utf8_name,
+			          "ab",
+			          3 );
+
+			FSFAT_TEST_ASSERT_EQUAL_INT(
+			 "result",
+			 result,
+			 0 );
+
+			result = libfsfat_directory_entry_free(
+			          &directory_entry,
+			          &error );
+
+			FSFAT_TEST_ASSERT_EQUAL_INT(
+			 "result",
+			 result,
+			 1 );
+		}
+		else
+		{
+			if( test_number == 5 )
+			{
+				FSFAT_TEST_ASSERT_EQUAL_INT(
+				 "result",
+				 result,
+				 0 );
+			}
+			else
+			{
+				FSFAT_TEST_ASSERT_EQUAL_INT(
+				 "result",
+				 result,
+				 -1 );
+
+				FSFAT_TEST_ASSERT_IS_NOT_NULL(
+				 "error",
+				 error );
+
+				libcerror_error_free(
+				 &error );
+			}
+			FSFAT_TEST_ASSERT_IS_NULL(
+			 "directory_entry",
+			 directory_entry );
+		}
+		result = libfsfat_file_system_free(
+		          &file_system,
+		          &error );
+
+		FSFAT_TEST_ASSERT_EQUAL_INT(
+		 "result",
+		 result,
+		 1 );
+	}
+	/* Test get_data_stream with a cluster chain that refers to itself (test 0),
+	 * that refers to a cluster outside the allocation table (test 1),
+	 * without clusters (test 2) and with an already set data stream (test 3)
+	 */
+	io_handle->file_system_format   = LIBFSFAT_FILE_SYSTEM_FORMAT_FAT16;
+	io_handle->first_cluster_offset = 0x0600;
+
+	for( test_number = 0;
+	     test_number < 4;
+	     test_number++ )
+	{
+		memory_set(
+		 image_data,
+		 0,
+		 4096 );
+
+		byte_stream_copy_from_uint16_little_endian(
+		 &( image_data[ 0x0206 ] ),
+		 ( test_number == 1 ) ? 4 : 3 );
+
+		/* Cluster number 4 is outside an allocation table of 4 clusters
+		 */
+		io_handle->total_number_of_clusters = ( test_number == 1 ) ? 4 : 8;
+
+		result = libfsfat_file_system_initialize(
+		          &file_system,
+		          io_handle,
+		          &error );
+
+		FSFAT_TEST_ASSERT_EQUAL_INT(
+		 "result",
+		 result,
+		 1 );
+
+		result = libfsfat_file_system_read_allocation_table(
+		          file_system,
+		          file_io_handle,
+		          0x0200,
+		          8,
+		          &error );
+
+		FSFAT_TEST_ASSERT_EQUAL_INT(
+		 "result",
+		 result,
+		 1 );
+
+		result = libcdata_array_initialize(
+		          &data_extents_array,
+		          0,
+		          &error );
+
+		FSFAT_TEST_ASSERT_EQUAL_INT(
+		 "result",
+		 result,
+		 1 );
+
+		if( test_number == 2 )
+		{
+			io_handle->total_number_of_clusters = 0;
+		}
+		else if( test_number == 3 )
+		{
+			data_stream = (libfdata_stream_t *) 0x12345678UL;
+		}
+		result = libfsfat_file_system_get_data_stream(
+		          file_system,
+		          3,
+		          4096,
+		          0,
+		          data_extents_array,
+		          &data_stream,
+		          &error );
+
+		if( test_number == 3 )
+		{
+			FSFAT_TEST_ASSERT_EQUAL_INTPTR(
+			 "data_stream",
+			 (intptr_t) data_stream,
+			 (intptr_t) 0x12345678UL );
+
+			data_stream = NULL;
+		}
+		FSFAT_TEST_ASSERT_EQUAL_INT(
+		 "result",
+		 result,
+		 -1 );
+
+		FSFAT_TEST_ASSERT_IS_NULL(
+		 "data_stream",
+		 data_stream );
+
+		FSFAT_TEST_ASSERT_IS_NOT_NULL(
+		 "error",
+		 error );
+
+		libcerror_error_free(
+		 &error );
+
+		result = libcdata_array_free(
+		          &data_extents_array,
+		          (int (*)(intptr_t **, libcerror_error_t **)) &libfsfat_extent_free,
+		          &error );
+
+		FSFAT_TEST_ASSERT_EQUAL_INT(
+		 "result",
+		 result,
+		 1 );
+
+		result = libfsfat_file_system_free(
+		          &file_system,
+		          &error );
+
+		FSFAT_TEST_ASSERT_EQUAL_INT(
+		 "result",
+		 result,
+		 1 );
+	}
+	result = fsfat_test_close_file_io_handle(
+	          &file_io_handle,
+	          &error );
+
+	FSFAT_TEST_ASSERT_EQUAL_INT(
+	 "result",
+	 result,
+	 0 );
+
+	result = libfsfat_io_handle_free(
+	          &io_handle,
+	          &error );
+
+	FSFAT_TEST_ASSERT_EQUAL_INT(
+	 "result",
+	 result,
+	 1 );
+
+	return( 1 );
+
+on_error:
+	if( error != NULL )
+	{
+		libcerror_error_free(
+		 &error );
+	}
+	if( data_extents_array != NULL )
+	{
+		libcdata_array_free(
+		 &data_extents_array,
+		 (int (*)(intptr_t **, libcerror_error_t **)) &libfsfat_extent_free,
+		 NULL );
+	}
+	if( directory_entry != NULL )
+	{
+		libfsfat_directory_entry_free(
+		 &directory_entry,
+		 NULL );
+	}
+	if( file_system != NULL )
+	{
+		libfsfat_file_system_free(
+		 &file_system,
+		 NULL );
+	}
+	if( file_io_handle != NULL )
+	{
+		libbfio_handle_free(
+		 &file_io_handle,
+		 NULL );
+	}
+	if( io_handle != NULL )
+	{
+		libfsfat_io_handle_free(
+		 &io_handle,
+		 NULL );
+	}
+	return( 0 );
+}
+
+#if defined( HAVE_FSFAT_TEST_MEMORY )
+
+/* Sets up a file system on the FAT-16 or exFAT test image
+ * Returns 1 if successful or -1 on error
+ */
+static int fsfat_test_file_system_setup(
+            libfsfat_file_system_t **file_system,
+            libfsfat_io_handle_t *io_handle,
+            libbfio_handle_t *file_io_handle,
+            int read_allocation_table,
+            int read_root_directory,
+            libcerror_error_t **error )
+{
+	int is_exfat = 0;
+
+	if( libfsfat_file_system_initialize(
+	     file_system,
+	     io_handle,
+	     error ) != 1 )
+	{
+		return( -1 );
+	}
+	if( read_allocation_table != 0 )
+	{
+		if( libfsfat_file_system_read_allocation_table(
+		     *file_system,
+		     file_io_handle,
+		     0x0200,
+		     512,
+		     error ) != 1 )
+		{
+			return( -1 );
+		}
+	}
+	if( read_root_directory != 0 )
+	{
+		is_exfat = io_handle->file_system_format == LIBFSFAT_FILE_SYSTEM_FORMAT_EXFAT;
+
+		if( libfsfat_file_system_read_root_directory(
+		     *file_system,
+		     file_io_handle,
+		     0x0400,
+		     is_exfat ? 0 : 512,
+		     is_exfat ? 2 : 0,
+		     error ) != 1 )
+		{
+			return( -1 );
+		}
+	}
+	return( 1 );
+}
+
+/* Runs one of the file system operations and frees the output
+ * Returns the result of the operation or -2 if the output of a failed operation was set
+ */
+static int fsfat_test_file_system_run_operation(
+            int operation,
+            libfsfat_file_system_t *file_system,
+            libbfio_handle_t *file_io_handle,
+            libcerror_error_t **error )
+{
+	uint16_t utf16_path[ 18 ]                   = { '\\', 'S', 'U', 'B', 'D', 'I', 'R', '\\', 'I', 'N', 'N', 'E', 'R', '.', 'T', 'X', 'T', 0 };
+	uint16_t utf16_exfat_path[ 12 ]             = { '\\', 'e', 'x', 'f', 'i', 'l', 'e', '.', 't', 'x', 't', 0 };
+
+	libcdata_array_t *data_extents_array        = NULL;
+	libfdata_stream_t *data_stream              = NULL;
+	libfsfat_directory_t *directory             = NULL;
+	libfsfat_directory_entry_t *directory_entry = NULL;
+	libfsfat_file_entry_t *file_entry           = NULL;
+	uint64_t identifier                         = 0x0460;
+	int is_exfat                                = 0;
+	int result                                  = 0;
+
+	is_exfat = file_system->io_handle->file_system_format == LIBFSFAT_FILE_SYSTEM_FORMAT_EXFAT;
+
+	switch( operation )
+	{
+		case 0:
+			result = libfsfat_file_system_read_allocation_table(
+			          file_system,
+			          file_io_handle,
+			          0x0200,
+			          512,
+			          error );
+			break;
+
+		case 1:
+			result = libfsfat_file_system_read_root_directory(
+			          file_system,
+			          file_io_handle,
+			          0x0400,
+			          is_exfat ? 0 : 512,
+			          is_exfat ? 2 : 0,
+			          error );
+			break;
+
+		case 2:
+			result = libfsfat_file_system_read_directory(
+			          file_system,
+			          file_io_handle,
+			          2,
+			          &directory,
+			          error );
+			break;
+
+		case 3:
+			result = libfsfat_file_system_get_file_entry_by_identifier(
+			          file_system,
+			          file_io_handle,
+			          identifier,
+			          &file_entry,
+			          error );
+			break;
+
+		case 4:
+			result = libfsfat_file_system_get_file_entry_by_utf8_path(
+			          file_system,
+			          file_io_handle,
+			          (uint8_t *) ( is_exfat ? "\\exfile.txt" : "\\SUBDIR\\INNER.TXT" ),
+			          is_exfat ? 11 : 17,
+			          &file_entry,
+			          error );
+			break;
+
+		case 5:
+			result = libfsfat_file_system_get_file_entry_by_utf16_path(
+			          file_system,
+			          file_io_handle,
+			          is_exfat ? utf16_exfat_path : utf16_path,
+			          is_exfat ? 11 : 17,
+			          &file_entry,
+			          error );
+			break;
+
+		case 6:
+			if( libcdata_array_initialize(
+			     &data_extents_array,
+			     0,
+			     error ) != 1 )
+			{
+				result = -1;
+
+				break;
+			}
+			/* The FAT-16 image stores cluster 3 and 5 as a fragmented file
+			 * and the exFAT image uses the data stream flags for contiguous data
+			 */
+			result = libfsfat_file_system_get_data_stream(
+			          file_system,
+			          3,
+			          is_exfat ? 12 : 600,
+			          is_exfat ? 0x03 : 0,
+			          data_extents_array,
+			          &data_stream,
+			          error );
+			break;
+
+		case 7:
+			result = libfsfat_file_system_read_directory_entry_by_identifier(
+			          file_system,
+			          file_io_handle,
+			          identifier,
+			          &directory_entry,
+			          error );
+			break;
+	}
+	if( ( result != 1 )
+	 && ( ( directory != NULL )
+	  || ( directory_entry != NULL )
+	  || ( file_entry != NULL )
+	  || ( data_stream != NULL ) ) )
+	{
+		result = -2;
+	}
+	if( directory != NULL )
+	{
+		libfsfat_directory_free(
+		 &directory,
+		 NULL );
+	}
+	if( directory_entry != NULL )
+	{
+		libfsfat_directory_entry_free(
+		 &directory_entry,
+		 NULL );
+	}
+	if( file_entry != NULL )
+	{
+		libfsfat_file_entry_free(
+		 &file_entry,
+		 NULL );
+	}
+	if( data_stream != NULL )
+	{
+		libfdata_stream_free(
+		 &data_stream,
+		 NULL );
+	}
+	if( data_extents_array != NULL )
+	{
+		libcdata_array_free(
+		 &data_extents_array,
+		 (int (*)(intptr_t **, libcerror_error_t **)) &libfsfat_extent_free,
+		 NULL );
+	}
+	return( result );
+}
+
+/* Tests the libfsfat_file_system functions with failing memory functions and reads
+ * Returns 1 if successful or 0 if not
+ */
+int fsfat_test_file_system_memory_failures(
+     void )
+{
+	uint8_t image_data[ 4096 ];
+
+	fsfat_test_failing_io_handle_t failing_io_handle;
+
+	libbfio_handle_t *file_io_handle    = NULL;
+	libcerror_error_t *error            = NULL;
+	libfsfat_file_system_t *file_system = NULL;
+	libfsfat_io_handle_t *io_handle     = NULL;
+	int *attempts_before_fail           = NULL;
+	int function_index                  = 0;
+	int image_index                     = 0;
+	int operation                       = 0;
+	int result                          = 0;
+	int test_number                     = 0;
+
+	result = libfsfat_io_handle_initialize(
+	          &io_handle,
+	          &error );
+
+	FSFAT_TEST_ASSERT_EQUAL_INT(
+	 "result",
+	 result,
+	 1 );
+
+	io_handle->bytes_per_sector         = 512;
+	io_handle->cluster_block_size       = 512;
+	io_handle->total_number_of_clusters = 8;
+	io_handle->volume_size              = 4096;
+
+	for( image_index = 0;
+	     image_index < 2;
+	     image_index++ )
+	{
+		if( image_index == 0 )
+		{
+			result = fsfat_test_file_system_build_fat16_image(
+			          image_data,
+			          4096 );
+
+			io_handle->file_system_format   = LIBFSFAT_FILE_SYSTEM_FORMAT_FAT16;
+			io_handle->first_cluster_offset = 0x0600;
+		}
+		else
+		{
+			result = fsfat_test_file_system_build_exfat_image(
+			          image_data,
+			          4096 );
+
+			io_handle->file_system_format   = LIBFSFAT_FILE_SYSTEM_FORMAT_EXFAT;
+			io_handle->first_cluster_offset = 0x0400;
+		}
+		FSFAT_TEST_ASSERT_EQUAL_INT(
+		 "result",
+		 result,
+		 1 );
+
+		result = fsfat_test_open_failing_file_io_handle(
+		          &file_io_handle,
+		          &failing_io_handle,
+		          image_data,
+		          4096,
+		          &error );
+
+		FSFAT_TEST_ASSERT_EQUAL_INT(
+		 "result",
+		 result,
+		 1 );
+
+		/* Function index 4 fails the reads of the file IO handle
+		 */
+		for( function_index = 0;
+		     function_index < 5;
+		     function_index++ )
+		{
+			switch( function_index )
+			{
+				case 0:
+					attempts_before_fail = &fsfat_test_malloc_attempts_before_fail;
+					break;
+
+				/* An optimized build can ignore the result of memset and memcpy
+				 */
+#if defined( OPTIMIZATION_DISABLED )
+				case 1:
+					attempts_before_fail = &fsfat_test_memset_attempts_before_fail;
+					break;
+
+				case 2:
+					attempts_before_fail = &fsfat_test_memcpy_attempts_before_fail;
+					break;
+
+#endif /* defined( OPTIMIZATION_DISABLED ) */
+
+				case 3:
+					attempts_before_fail = &fsfat_test_realloc_attempts_before_fail;
+					break;
+
+				case 4:
+					attempts_before_fail = &( failing_io_handle.reads_before_fail );
+					break;
+
+				default:
+					continue;
+			}
+			for( operation = 0;
+			     operation < 8;
+			     operation++ )
+			{
+				/* Creating a file entry with failing memory functions is tested
+				 * by fsfat_test_file_entry_initialize
+				 */
+				if( ( function_index <= 1 )
+				 && ( operation >= 3 )
+				 && ( operation <= 5 ) )
+				{
+					continue;
+				}
+				/* The exFAT image has no sub directory in cluster 2
+				 */
+				if( ( image_index == 1 )
+				 && ( operation == 2 ) )
+				{
+					continue;
+				}
+				for( test_number = 0;
+				     test_number < 256;
+				     test_number++ )
+				{
+					result = fsfat_test_file_system_setup(
+					          &file_system,
+					          io_handle,
+					          file_io_handle,
+					          operation != 0,
+					          ( operation == 4 ) || ( operation == 5 ),
+					          &error );
+
+					FSFAT_TEST_ASSERT_EQUAL_INT(
+					 "result",
+					 result,
+					 1 );
+
+					*attempts_before_fail = test_number;
+
+					result = fsfat_test_file_system_run_operation(
+					          operation,
+					          file_system,
+					          file_io_handle,
+					          &error );
+
+					if( *attempts_before_fail != -1 )
+					{
+						*attempts_before_fail = -1;
+
+						/* All calls of the memory function have been tested
+						 */
+						FSFAT_TEST_ASSERT_EQUAL_INT(
+						 "result",
+						 result,
+						 1 );
+
+						test_number = 256;
+					}
+					else
+					{
+						FSFAT_TEST_ASSERT_EQUAL_INT(
+						 "result",
+						 result,
+						 -1 );
+
+						FSFAT_TEST_ASSERT_IS_NOT_NULL(
+						 "error",
+						 error );
+
+						libcerror_error_free(
+						 &error );
+					}
+					result = libfsfat_file_system_free(
+					          &file_system,
+					          &error );
+
+					FSFAT_TEST_ASSERT_EQUAL_INT(
+					 "result",
+					 result,
+					 1 );
+				}
+				/* All calls of the function that fails must have been tested
+				 */
+				FSFAT_TEST_ASSERT_GREATER_THAN_INT(
+				 "test_number",
+				 test_number,
+				 256 );
+			}
+		}
+		result = fsfat_test_close_file_io_handle(
+		          &file_io_handle,
+		          &error );
+
+		FSFAT_TEST_ASSERT_EQUAL_INT(
+		 "result",
+		 result,
+		 0 );
+	}
+	result = libfsfat_io_handle_free(
+	          &io_handle,
+	          &error );
+
+	FSFAT_TEST_ASSERT_EQUAL_INT(
+	 "result",
+	 result,
+	 1 );
+
+	return( 1 );
+
+on_error:
+	fsfat_test_malloc_attempts_before_fail  = -1;
+	fsfat_test_memset_attempts_before_fail  = -1;
+	fsfat_test_memcpy_attempts_before_fail  = -1;
+	fsfat_test_realloc_attempts_before_fail = -1;
+
+	if( error != NULL )
+	{
+		libcerror_error_free(
+		 &error );
+	}
+	if( file_system != NULL )
+	{
+		libfsfat_file_system_free(
+		 &file_system,
+		 NULL );
+	}
+	if( file_io_handle != NULL )
+	{
+		libbfio_handle_free(
+		 &file_io_handle,
+		 NULL );
+	}
+	if( io_handle != NULL )
+	{
+		libfsfat_io_handle_free(
+		 &io_handle,
+		 NULL );
+	}
+	return( 0 );
+}
+
+/* Writes a short name directory entry
+ */
+static void fsfat_test_file_system_set_short_name_entry(
+             uint8_t *entry,
+             char first_character,
+             uint8_t attribute_flags,
+             uint16_t cluster_number,
+             uint32_t data_size )
+{
+	memory_set(
+	 entry,
+	 ' ',
+	 11 );
+
+	entry[ 0 ]  = (uint8_t) first_character;
+	entry[ 11 ] = attribute_flags;
+
+	byte_stream_copy_from_uint16_little_endian(
+	 &( entry[ 26 ] ),
+	 cluster_number );
+	byte_stream_copy_from_uint32_little_endian(
+	 &( entry[ 28 ] ),
+	 data_size );
+}
+
+/* Writes the 18 VFAT long name entries of a long name
+ */
+static void fsfat_test_file_system_set_long_name_entries(
+             uint8_t *data )
+{
+	int entry_index = 0;
+
+	for( entry_index = 0;
+	     entry_index < 18;
+	     entry_index++ )
+	{
+		data[ entry_index * 32 ]          = (uint8_t) ( 18 - entry_index );
+		data[ ( entry_index * 32 ) + 1 ]  = 'a';
+		data[ ( entry_index * 32 ) + 11 ] = 0x0f;
+	}
+	data[ 0 ] |= 0x40;
+}
+
+/* Builds a FAT-32 image of 24576 bytes with arrays of more than 16 elements:
+ *   0x0200: allocation table, directory cluster chain 2 -> 3 -> 4 and
+ *           a file that is fragmented into 18 clusters: 10, 12, ... 44
+ *   0x0400: root directory: 18 long name entries, short name, volume label and 20 files
+ */
+static void fsfat_test_file_system_build_large_fat32_image(
+             uint8_t *image_data )
+{
+	int cluster_number = 0;
+	int entry_index    = 0;
+
+	memory_set(
+	 image_data,
+	 0,
+	 24576 );
+
+	byte_stream_copy_from_uint32_little_endian(
+	 &( image_data[ 0x0200 + ( 2 * 4 ) ] ),
+	 3 );
+	byte_stream_copy_from_uint32_little_endian(
+	 &( image_data[ 0x0200 + ( 3 * 4 ) ] ),
+	 4 );
+	byte_stream_copy_from_uint32_little_endian(
+	 &( image_data[ 0x0200 + ( 4 * 4 ) ] ),
+	 0x0fffffffUL );
+
+	for( cluster_number = 10;
+	     cluster_number < 44;
+	     cluster_number += 2 )
+	{
+		byte_stream_copy_from_uint32_little_endian(
+		 &( image_data[ 0x0200 + ( cluster_number * 4 ) ] ),
+		 cluster_number + 2 );
+	}
+	byte_stream_copy_from_uint32_little_endian(
+	 &( image_data[ 0x0200 + ( 44 * 4 ) ] ),
+	 0x0fffffffUL );
+
+	fsfat_test_file_system_set_long_name_entries(
+	 &( image_data[ 0x0400 ] ) );
+
+	fsfat_test_file_system_set_short_name_entry(
+	 &( image_data[ 0x0400 + ( 18 * 32 ) ] ),
+	 'A',
+	 0x20,
+	 10,
+	 18 * 512 );
+
+	fsfat_test_file_system_set_short_name_entry(
+	 &( image_data[ 0x0400 + ( 19 * 32 ) ] ),
+	 'V',
+	 0x08,
+	 0,
+	 0 );
+
+	for( entry_index = 0;
+	     entry_index < 20;
+	     entry_index++ )
+	{
+		fsfat_test_file_system_set_short_name_entry(
+		 &( image_data[ 0x0400 + ( ( 20 + entry_index ) * 32 ) ] ),
+		 (char) ( 'B' + entry_index ),
+		 0x20,
+		 0,
+		 0 );
+	}
+}
+
+/* Builds an image of 8192 bytes with a cluster size of 2048 bytes and a directory in cluster 3
+ * at offset 2048, if the first cluster offset is 0, with either:
+ *   an exFAT file entry set with file name entries followed by 17 file entries, or
+ *   a FAT file with 18 long name entries
+ */
+static void fsfat_test_file_system_build_large_cluster_image(
+             uint8_t *image_data,
+             int number_of_name_entries )
+{
+	int entry_index = 0;
+
+	memory_set(
+	 image_data,
+	 0,
+	 8192 );
+
+	byte_stream_copy_from_uint32_little_endian(
+	 &( image_data[ 0x0200 + ( 3 * 4 ) ] ),
+	 0xffffffffUL );
+
+	if( number_of_name_entries != 0 )
+	{
+		image_data[ 2048 ]      = 0x85;
+		image_data[ 2048 + 32 ] = 0xc0;
+
+		for( entry_index = 2;
+		     entry_index < ( 2 + number_of_name_entries );
+		     entry_index++ )
+		{
+			image_data[ 2048 + ( entry_index * 32 ) ]     = 0xc1;
+			image_data[ 2048 + ( entry_index * 32 ) + 2 ] = 'a';
+		}
+		for( entry_index = 2 + number_of_name_entries;
+		     entry_index < ( 19 + number_of_name_entries );
+		     entry_index++ )
+		{
+			image_data[ 2048 + ( entry_index * 32 ) ] = 0x85;
+		}
+	}
+	else
+	{
+		fsfat_test_file_system_set_long_name_entries(
+		 &( image_data[ 2048 ] ) );
+
+		fsfat_test_file_system_set_short_name_entry(
+		 &( image_data[ 2048 + ( 18 * 32 ) ] ),
+		 'A',
+		 0x20,
+		 0,
+		 0 );
+	}
+}
+
+/* Tests the libfsfat_file_system functions on large directories and fragmented files
+ * with failing memory functions and reads
+ * Returns 1 if successful or 0 if not
+ */
+int fsfat_test_file_system_large_directory_failures(
+     void )
+{
+	uint8_t image_data[ 24576 ];
+
+	fsfat_test_failing_io_handle_t failing_io_handle;
+
+	libbfio_handle_t *file_io_handle            = NULL;
+	libcdata_array_t *data_extents_array        = NULL;
+	libcerror_error_t *error                    = NULL;
+	libfdata_stream_t *data_stream              = NULL;
+	libfsfat_directory_t *directory             = NULL;
+	libfsfat_directory_entry_t *directory_entry = NULL;
+	libfsfat_file_entry_t *file_entry           = NULL;
+	libfsfat_file_system_t *file_system         = NULL;
+	libfsfat_io_handle_t *io_handle             = NULL;
+	int *attempts_before_fail                   = NULL;
+	int expected_number_of_entries              = 0;
+	int function_index                          = 0;
+	int image_operation                         = 0;
+	int number_of_entries                       = 0;
+	int number_of_name_entries                  = 0;
+	int operation                               = 0;
+	int result                                  = 0;
+	int test_number                             = 0;
+
+	result = libfsfat_io_handle_initialize(
+	          &io_handle,
+	          &error );
+
+	FSFAT_TEST_ASSERT_EQUAL_INT(
+	 "result",
+	 result,
+	 1 );
+
+	io_handle->bytes_per_sector         = 512;
+	io_handle->total_number_of_clusters = 64;
+
+	result = fsfat_test_open_failing_file_io_handle(
+	          &file_io_handle,
+	          &failing_io_handle,
+	          image_data,
+	          24576,
+	          &error );
+
+	FSFAT_TEST_ASSERT_EQUAL_INT(
+	 "result",
+	 result,
+	 1 );
+
+	/* Operations: 0 to 2 and 6 use the FAT-32 image, 3, 4 and 7 the exFAT image and 5 and 8
+	 * the FAT image with a cluster size of 2048 bytes
+	 */
+	for( operation = 0;
+	     operation < 9;
+	     operation++ )
+	{
+		/* Operations 7 and 8 use the images of operations 4 and 5
+		 */
+		image_operation = ( operation >= 7 ) ? operation - 3 : operation;
+
+		if( ( operation < 3 )
+		 || ( operation == 6 ) )
+		{
+			fsfat_test_file_system_build_large_fat32_image(
+			 image_data );
+
+			if( operation == 6 )
+			{
+				/* The fragmented file consists of 17 clusters, so that the array
+				 * of extents is resized when the last extent is added
+				 */
+				byte_stream_copy_from_uint32_little_endian(
+				 &( image_data[ 0x0200 + ( 42 * 4 ) ] ),
+				 0x0fffffffUL );
+			}
+			io_handle->file_system_format   = LIBFSFAT_FILE_SYSTEM_FORMAT_FAT32;
+			io_handle->cluster_block_size   = 512;
+			io_handle->first_cluster_offset = 0x0400;
+		}
+		else
+		{
+			/* A directory is read with 17 file name entries, which is the maximum
+			 * of the format, and a file entry with 9
+			 */
+			number_of_name_entries = ( operation == 3 ) ? 17 : ( ( image_operation == 4 ) ? 9 : 0 );
+
+			fsfat_test_file_system_build_large_cluster_image(
+			 image_data,
+			 number_of_name_entries );
+
+			io_handle->file_system_format   = ( image_operation < 5 ) ? LIBFSFAT_FILE_SYSTEM_FORMAT_EXFAT : LIBFSFAT_FILE_SYSTEM_FORMAT_FAT32;
+			io_handle->cluster_block_size   = 2048;
+			io_handle->first_cluster_offset = 0;
+		}
+		io_handle->volume_size = 24576;
+
+		for( function_index = 0;
+		     function_index < 5;
+		     function_index++ )
+		{
+			/* Creating a file entry with failing memory functions is tested
+			 * by fsfat_test_file_entry_initialize
+			 */
+			if( ( function_index <= 1 )
+			 && ( ( operation == 4 )
+			  || ( operation == 5 ) ) )
+			{
+				continue;
+			}
+			switch( function_index )
+			{
+				case 0:
+					attempts_before_fail = &fsfat_test_malloc_attempts_before_fail;
+					break;
+
+				/* An optimized build can ignore the result of memset and memcpy
+				 */
+#if defined( OPTIMIZATION_DISABLED )
+				case 1:
+					attempts_before_fail = &fsfat_test_memset_attempts_before_fail;
+					break;
+
+				case 2:
+					attempts_before_fail = &fsfat_test_memcpy_attempts_before_fail;
+					break;
+
+#endif /* defined( OPTIMIZATION_DISABLED ) */
+
+				case 3:
+					attempts_before_fail = &fsfat_test_realloc_attempts_before_fail;
+					break;
+
+				case 4:
+					attempts_before_fail = &( failing_io_handle.reads_before_fail );
+					break;
+
+				default:
+					continue;
+			}
+			for( test_number = 0;
+			     test_number < 512;
+			     test_number++ )
+			{
+				result = fsfat_test_file_system_setup(
+				          &file_system,
+				          io_handle,
+				          file_io_handle,
+				          1,
+				          0,
+				          &error );
+
+				FSFAT_TEST_ASSERT_EQUAL_INT(
+				 "result",
+				 result,
+				 1 );
+
+				result = libcdata_array_initialize(
+				          &data_extents_array,
+				          0,
+				          &error );
+
+				FSFAT_TEST_ASSERT_EQUAL_INT(
+				 "result",
+				 result,
+				 1 );
+
+				*attempts_before_fail = test_number;
+
+				switch( operation )
+				{
+					case 0:
+						result = libfsfat_file_system_read_directory(
+						          file_system,
+						          file_io_handle,
+						          2,
+						          &directory,
+						          &error );
+						break;
+
+					case 1:
+						result = libfsfat_file_system_read_directory_by_range(
+						          file_system,
+						          file_io_handle,
+						          0x0400,
+						          3 * 512,
+						          &directory,
+						          &error );
+						break;
+
+					case 2:
+						result = libfsfat_file_system_get_data_stream(
+						          file_system,
+						          10,
+						          18 * 512,
+						          0,
+						          data_extents_array,
+						          &data_stream,
+						          &error );
+						break;
+
+					case 3:
+						result = libfsfat_file_system_read_directory(
+						          file_system,
+						          file_io_handle,
+						          3,
+						          &directory,
+						          &error );
+						break;
+
+					case 4:
+						result = libfsfat_file_system_get_file_entry_by_identifier(
+						          file_system,
+						          file_io_handle,
+						          2048,
+						          &file_entry,
+						          &error );
+						break;
+
+					case 5:
+						result = libfsfat_file_system_get_file_entry_by_identifier(
+						          file_system,
+						          file_io_handle,
+						          2048 + ( 18 * 32 ),
+						          &file_entry,
+						          &error );
+						break;
+
+					case 6:
+						result = libfsfat_file_system_get_data_stream(
+						          file_system,
+						          10,
+						          17 * 512,
+						          0,
+						          data_extents_array,
+						          &data_stream,
+						          &error );
+						break;
+
+					default:
+						result = libfsfat_file_system_read_directory_entry_by_identifier(
+						          file_system,
+						          file_io_handle,
+						          ( operation == 7 ) ? 2048 : 2048 + ( 18 * 32 ),
+						          &directory_entry,
+						          &error );
+						break;
+				}
+				if( *attempts_before_fail != -1 )
+				{
+					*attempts_before_fail = -1;
+
+					FSFAT_TEST_ASSERT_EQUAL_INT(
+					 "result",
+					 result,
+					 1 );
+
+					/* Check the number of files and extents of the complete read
+					 */
+					if( ( operation == 0 )
+					 || ( operation == 1 )
+					 || ( operation == 3 ) )
+					{
+						result = libfsfat_directory_get_number_of_file_entries(
+						          directory,
+						          &number_of_entries,
+						          &error );
+
+						FSFAT_TEST_ASSERT_EQUAL_INT(
+						 "result",
+						 result,
+						 1 );
+
+						expected_number_of_entries = ( operation == 3 ) ? 18 : 21;
+
+						FSFAT_TEST_ASSERT_EQUAL_INT(
+						 "number_of_entries",
+						 number_of_entries,
+						 expected_number_of_entries );
+					}
+					else if( ( operation == 2 )
+					      || ( operation == 6 ) )
+					{
+						result = libcdata_array_get_number_of_entries(
+						          data_extents_array,
+						          &number_of_entries,
+						          &error );
+
+						FSFAT_TEST_ASSERT_EQUAL_INT(
+						 "result",
+						 result,
+						 1 );
+
+						expected_number_of_entries = ( operation == 2 ) ? 18 : 17;
+
+						FSFAT_TEST_ASSERT_EQUAL_INT(
+						 "number_of_entries",
+						 number_of_entries,
+						 expected_number_of_entries );
+					}
+					test_number = 512;
+				}
+				else
+				{
+					FSFAT_TEST_ASSERT_EQUAL_INT(
+					 "result",
+					 result,
+					 -1 );
+
+					FSFAT_TEST_ASSERT_IS_NULL(
+					 "directory",
+					 directory );
+
+					FSFAT_TEST_ASSERT_IS_NULL(
+					 "directory_entry",
+					 directory_entry );
+
+					FSFAT_TEST_ASSERT_IS_NULL(
+					 "file_entry",
+					 file_entry );
+
+					FSFAT_TEST_ASSERT_IS_NULL(
+					 "data_stream",
+					 data_stream );
+
+					FSFAT_TEST_ASSERT_IS_NOT_NULL(
+					 "error",
+					 error );
+
+					libcerror_error_free(
+					 &error );
+				}
+				if( directory != NULL )
+				{
+					result = libfsfat_directory_free(
+					          &directory,
+					          &error );
+
+					FSFAT_TEST_ASSERT_EQUAL_INT(
+					 "result",
+					 result,
+					 1 );
+				}
+				if( directory_entry != NULL )
+				{
+					result = libfsfat_directory_entry_free(
+					          &directory_entry,
+					          &error );
+
+					FSFAT_TEST_ASSERT_EQUAL_INT(
+					 "result",
+					 result,
+					 1 );
+				}
+				if( file_entry != NULL )
+				{
+					result = libfsfat_file_entry_free(
+					          &file_entry,
+					          &error );
+
+					FSFAT_TEST_ASSERT_EQUAL_INT(
+					 "result",
+					 result,
+					 1 );
+				}
+				if( data_stream != NULL )
+				{
+					result = libfdata_stream_free(
+					          &data_stream,
+					          &error );
+
+					FSFAT_TEST_ASSERT_EQUAL_INT(
+					 "result",
+					 result,
+					 1 );
+				}
+				result = libcdata_array_free(
+				          &data_extents_array,
+				          (int (*)(intptr_t **, libcerror_error_t **)) &libfsfat_extent_free,
+				          &error );
+
+				FSFAT_TEST_ASSERT_EQUAL_INT(
+				 "result",
+				 result,
+				 1 );
+
+				result = libfsfat_file_system_free(
+				          &file_system,
+				          &error );
+
+				FSFAT_TEST_ASSERT_EQUAL_INT(
+				 "result",
+				 result,
+				 1 );
+			}
+			/* All calls of the function that fails must have been tested
+			 */
+			FSFAT_TEST_ASSERT_GREATER_THAN_INT(
+			 "test_number",
+			 test_number,
+			 512 );
+		}
+	}
+	result = fsfat_test_close_file_io_handle(
+	          &file_io_handle,
+	          &error );
+
+	FSFAT_TEST_ASSERT_EQUAL_INT(
+	 "result",
+	 result,
+	 0 );
+
+	result = libfsfat_io_handle_free(
+	          &io_handle,
+	          &error );
+
+	FSFAT_TEST_ASSERT_EQUAL_INT(
+	 "result",
+	 result,
+	 1 );
+
+	return( 1 );
+
+on_error:
+	fsfat_test_malloc_attempts_before_fail  = -1;
+	fsfat_test_memset_attempts_before_fail  = -1;
+	fsfat_test_memcpy_attempts_before_fail  = -1;
+	fsfat_test_realloc_attempts_before_fail = -1;
+
+	if( error != NULL )
+	{
+		libcerror_error_free(
+		 &error );
+	}
+	if( directory != NULL )
+	{
+		libfsfat_directory_free(
+		 &directory,
+		 NULL );
+	}
+	if( directory_entry != NULL )
+	{
+		libfsfat_directory_entry_free(
+		 &directory_entry,
+		 NULL );
+	}
+	if( file_entry != NULL )
+	{
+		libfsfat_file_entry_free(
+		 &file_entry,
+		 NULL );
+	}
+	if( data_stream != NULL )
+	{
+		libfdata_stream_free(
+		 &data_stream,
+		 NULL );
+	}
+	if( data_extents_array != NULL )
+	{
+		libcdata_array_free(
+		 &data_extents_array,
+		 (int (*)(intptr_t **, libcerror_error_t **)) &libfsfat_extent_free,
+		 NULL );
+	}
+	if( file_system != NULL )
+	{
+		libfsfat_file_system_free(
+		 &file_system,
+		 NULL );
+	}
+	if( file_io_handle != NULL )
+	{
+		libbfio_handle_free(
+		 &file_io_handle,
+		 NULL );
+	}
+	if( io_handle != NULL )
+	{
+		libfsfat_io_handle_free(
+		 &io_handle,
+		 NULL );
+	}
+	return( 0 );
+}
+
+/* Tests the libfsfat_file_system_get_data_stream function on contiguous exFAT data
+ * with an extents array that is full and fails to be resized
+ * Returns 1 if successful or 0 if not
+ */
+int fsfat_test_file_system_get_data_stream_full_extents_array(
+     void )
+{
+	libcdata_array_t *data_extents_array = NULL;
+	libcerror_error_t *error             = NULL;
+	libfdata_stream_t *data_stream       = NULL;
+	libfsfat_file_system_t *file_system  = NULL;
+	libfsfat_io_handle_t *io_handle      = NULL;
+	int entry_index                      = 0;
+	int result                           = 0;
+	int test_number                      = 0;
+
+	result = libfsfat_io_handle_initialize(
+	          &io_handle,
+	          &error );
+
+	FSFAT_TEST_ASSERT_EQUAL_INT(
+	 "result",
+	 result,
+	 1 );
+
+	io_handle->file_system_format       = LIBFSFAT_FILE_SYSTEM_FORMAT_EXFAT;
+	io_handle->cluster_block_size       = 512;
+	io_handle->total_number_of_clusters = 8;
+	io_handle->volume_size              = 4096;
+
+	result = libfsfat_file_system_initialize(
+	          &file_system,
+	          io_handle,
+	          &error );
+
+	FSFAT_TEST_ASSERT_EQUAL_INT(
+	 "result",
+	 result,
+	 1 );
+
+	result = libcdata_array_initialize(
+	          &data_extents_array,
+	          0,
+	          &error );
+
+	FSFAT_TEST_ASSERT_EQUAL_INT(
+	 "result",
+	 result,
+	 1 );
+
+	/* The array grows in steps of 16 entries
+	 */
+	for( test_number = 0;
+	     test_number < 16;
+	     test_number++ )
+	{
+		result = libcdata_array_append_entry(
+		          data_extents_array,
+		          &entry_index,
+		          NULL,
+		          &error );
+
+		FSFAT_TEST_ASSERT_EQUAL_INT(
+		 "result",
+		 result,
+		 1 );
+	}
+	fsfat_test_realloc_attempts_before_fail = 0;
+
+	result = libfsfat_file_system_get_data_stream(
+	          file_system,
+	          3,
+	          512,
+	          0x03,
+	          data_extents_array,
+	          &data_stream,
+	          &error );
+
+	if( fsfat_test_realloc_attempts_before_fail != -1 )
+	{
+		fsfat_test_realloc_attempts_before_fail = -1;
+
+		libfdata_stream_free(
+		 &data_stream,
+		 NULL );
+	}
+	else
+	{
+		FSFAT_TEST_ASSERT_EQUAL_INT(
+		 "result",
+		 result,
+		 -1 );
+
+		FSFAT_TEST_ASSERT_IS_NULL(
+		 "data_stream",
+		 data_stream );
+
+		FSFAT_TEST_ASSERT_IS_NOT_NULL(
+		 "error",
+		 error );
+
+		libcerror_error_free(
+		 &error );
+	}
+	result = libcdata_array_free(
+	          &data_extents_array,
+	          (int (*)(intptr_t **, libcerror_error_t **)) &libfsfat_extent_free,
+	          &error );
+
+	FSFAT_TEST_ASSERT_EQUAL_INT(
+	 "result",
+	 result,
+	 1 );
+
+	result = libfsfat_file_system_free(
+	          &file_system,
+	          &error );
+
+	FSFAT_TEST_ASSERT_EQUAL_INT(
+	 "result",
+	 result,
+	 1 );
+
+	result = libfsfat_io_handle_free(
+	          &io_handle,
+	          &error );
+
+	FSFAT_TEST_ASSERT_EQUAL_INT(
+	 "result",
+	 result,
+	 1 );
+
+	return( 1 );
+
+on_error:
+	fsfat_test_realloc_attempts_before_fail = -1;
+
+	if( error != NULL )
+	{
+		libcerror_error_free(
+		 &error );
+	}
+	if( data_extents_array != NULL )
+	{
+		libcdata_array_free(
+		 &data_extents_array,
+		 (int (*)(intptr_t **, libcerror_error_t **)) &libfsfat_extent_free,
+		 NULL );
+	}
+	if( file_system != NULL )
+	{
+		libfsfat_file_system_free(
+		 &file_system,
+		 NULL );
+	}
+	if( io_handle != NULL )
+	{
+		libfsfat_io_handle_free(
+		 &io_handle,
+		 NULL );
+	}
+	return( 0 );
+}
+
+#endif /* defined( HAVE_FSFAT_TEST_MEMORY ) */
+
+#if defined( FSFAT_TEST_FUNCTION_HOOKS ) && defined( HAVE_CLOCK_GETTIME )
+
+/* Tests the libfsfat_file_system_initialize function with clock_gettime failing
+ * Returns 1 if successful or 0 if not
+ */
+int fsfat_test_file_system_initialize_clock_failure(
+     void )
+{
+	libcerror_error_t *error            = NULL;
+	libfsfat_file_system_t *file_system = NULL;
+	libfsfat_io_handle_t *io_handle     = NULL;
+	int result                          = 0;
+
+	result = libfsfat_io_handle_initialize(
+	          &io_handle,
+	          &error );
+
+	FSFAT_TEST_ASSERT_EQUAL_INT(
+	 "result",
+	 result,
+	 1 );
+
+	fsfat_test_clock_gettime_attempts_before_fail = 0;
+
+	result = libfsfat_file_system_initialize(
+	          &file_system,
+	          io_handle,
+	          &error );
+
+	if( fsfat_test_clock_gettime_attempts_before_fail != -1 )
+	{
+		fsfat_test_clock_gettime_attempts_before_fail = -1;
+
+		libfsfat_file_system_free(
+		 &file_system,
+		 NULL );
+	}
+	else
+	{
+		FSFAT_TEST_ASSERT_EQUAL_INT(
+		 "result",
+		 result,
+		 -1 );
+
+		FSFAT_TEST_ASSERT_IS_NULL(
+		 "file_system",
+		 file_system );
+
+		FSFAT_TEST_ASSERT_IS_NOT_NULL(
+		 "error",
+		 error );
+	}
+	if( error != NULL )
+	{
+		libcerror_error_free(
+		 &error );
+	}
+	result = libfsfat_io_handle_free(
+	          &io_handle,
+	          &error );
+
+	FSFAT_TEST_ASSERT_EQUAL_INT(
+	 "result",
+	 result,
+	 1 );
+
+	return( 1 );
+
+on_error:
+	fsfat_test_clock_gettime_attempts_before_fail = -1;
+
+	if( error != NULL )
+	{
+		libcerror_error_free(
+		 &error );
+	}
+	if( file_system != NULL )
+	{
+		libfsfat_file_system_free(
+		 &file_system,
+		 NULL );
+	}
+	if( io_handle != NULL )
+	{
+		libfsfat_io_handle_free(
+		 &io_handle,
+		 NULL );
+	}
+	return( 0 );
+}
+
+#endif /* defined( FSFAT_TEST_FUNCTION_HOOKS ) && defined( HAVE_CLOCK_GETTIME ) */
+
+#if defined( HAVE_FSFAT_TEST_MEMORY )
+
+/* Tests the libfsfat_file_system_get_directory function, which reads a directory and
+ * stores it in the cache, with failing memory functions
+ * Returns 1 if successful or 0 if not
+ */
+int fsfat_test_file_system_get_directory_failures(
+     void )
+{
+	uint8_t image_data[ 4096 ];
+
+	libbfio_handle_t *file_io_handle    = NULL;
+	libcerror_error_t *error            = NULL;
+	libfsfat_directory_t *directory     = NULL;
+	libfsfat_file_system_t *file_system = NULL;
+	libfsfat_io_handle_t *io_handle     = NULL;
+	int *attempts_before_fail           = NULL;
+	int function_index                  = 0;
+	int result                          = 0;
+	int test_number                     = 0;
+
+	result = fsfat_test_file_system_build_fat16_image(
+	          image_data,
+	          4096 );
+
+	FSFAT_TEST_ASSERT_EQUAL_INT(
+	 "result",
+	 result,
+	 1 );
+
+	result = fsfat_test_open_file_io_handle(
+	          &file_io_handle,
+	          image_data,
+	          4096,
+	          &error );
+
+	FSFAT_TEST_ASSERT_EQUAL_INT(
+	 "result",
+	 result,
+	 1 );
+
+	result = libfsfat_io_handle_initialize(
+	          &io_handle,
+	          &error );
+
+	FSFAT_TEST_ASSERT_EQUAL_INT(
+	 "result",
+	 result,
+	 1 );
+
+	io_handle->file_system_format       = LIBFSFAT_FILE_SYSTEM_FORMAT_FAT16;
+	io_handle->bytes_per_sector         = 512;
+	io_handle->cluster_block_size       = 512;
+	io_handle->total_number_of_clusters = 8;
+	io_handle->first_cluster_offset     = 0x0600;
+	io_handle->volume_size              = 4096;
+
+	for( function_index = 0;
+	     function_index < 4;
+	     function_index++ )
+	{
+		switch( function_index )
+		{
+			case 0:
+				attempts_before_fail = &fsfat_test_malloc_attempts_before_fail;
+				break;
+
+			/* An optimized build can ignore the result of memset and memcpy
+			 */
+#if defined( OPTIMIZATION_DISABLED )
+			case 1:
+				attempts_before_fail = &fsfat_test_memset_attempts_before_fail;
+				break;
+
+			case 2:
+				attempts_before_fail = &fsfat_test_memcpy_attempts_before_fail;
+				break;
+
+#endif /* defined( OPTIMIZATION_DISABLED ) */
+
+			case 3:
+				attempts_before_fail = &fsfat_test_realloc_attempts_before_fail;
+				break;
+
+			default:
+				continue;
+		}
+		for( test_number = 0;
+		     test_number < 256;
+		     test_number++ )
+		{
+			result = fsfat_test_file_system_setup(
+			          &file_system,
+			          io_handle,
+			          file_io_handle,
+			          1,
+			          0,
+			          &error );
+
+			FSFAT_TEST_ASSERT_EQUAL_INT(
+			 "result",
+			 result,
+			 1 );
+
+			*attempts_before_fail = test_number;
+
+			result = libfsfat_file_system_get_directory(
+			          file_system,
+			          file_io_handle,
+			          2,
+			          &directory,
+			          &error );
+
+			if( *attempts_before_fail != -1 )
+			{
+				*attempts_before_fail = -1;
+
+				FSFAT_TEST_ASSERT_EQUAL_INT(
+				 "result",
+				 result,
+				 1 );
+
+				test_number = 256;
+			}
+			else
+			{
+				FSFAT_TEST_ASSERT_EQUAL_INT(
+				 "result",
+				 result,
+				 -1 );
+
+				FSFAT_TEST_ASSERT_IS_NULL(
+				 "directory",
+				 directory );
+
+				FSFAT_TEST_ASSERT_IS_NOT_NULL(
+				 "error",
+				 error );
+
+				libcerror_error_free(
+				 &error );
+			}
+			/* The directory is managed by the cache of the file system
+			 */
+			directory = NULL;
+
+			result = libfsfat_file_system_free(
+			          &file_system,
+			          &error );
+
+			FSFAT_TEST_ASSERT_EQUAL_INT(
+			 "result",
+			 result,
+			 1 );
+		}
+		/* All calls of the function that fails must have been tested
+		 */
+		FSFAT_TEST_ASSERT_GREATER_THAN_INT(
+		 "test_number",
+		 test_number,
+		 256 );
+	}
+	result = libfsfat_io_handle_free(
+	          &io_handle,
+	          &error );
+
+	FSFAT_TEST_ASSERT_EQUAL_INT(
+	 "result",
+	 result,
+	 1 );
+
+	result = fsfat_test_close_file_io_handle(
+	          &file_io_handle,
+	          &error );
+
+	FSFAT_TEST_ASSERT_EQUAL_INT(
+	 "result",
+	 result,
+	 0 );
+
+	return( 1 );
+
+on_error:
+	fsfat_test_malloc_attempts_before_fail  = -1;
+	fsfat_test_memset_attempts_before_fail  = -1;
+	fsfat_test_memcpy_attempts_before_fail  = -1;
+	fsfat_test_realloc_attempts_before_fail = -1;
+
+	if( error != NULL )
+	{
+		libcerror_error_free(
+		 &error );
+	}
+	if( file_system != NULL )
+	{
+		libfsfat_file_system_free(
+		 &file_system,
+		 NULL );
+	}
+	if( io_handle != NULL )
+	{
+		libfsfat_io_handle_free(
+		 &io_handle,
+		 NULL );
+	}
+	if( file_io_handle != NULL )
+	{
+		libbfio_handle_free(
+		 &file_io_handle,
+		 NULL );
+	}
+	return( 0 );
+}
+
+#endif /* defined( HAVE_FSFAT_TEST_MEMORY ) */
+
 #endif /* defined( __GNUC__ ) && !defined( LIBFSFAT_DLL_IMPORT ) */
 
 /* The main program
@@ -3004,6 +5703,46 @@ int main(
 	FSFAT_TEST_RUN(
 	 "libfsfat_file_system_error_cases",
 	 fsfat_test_file_system_error_cases );
+
+	FSFAT_TEST_RUN(
+	 "libfsfat_file_system_corrupted_directory",
+	 fsfat_test_file_system_corrupted_directory );
+
+	FSFAT_TEST_RUN(
+	 "libfsfat_file_system_missing_io_handle",
+	 fsfat_test_file_system_missing_io_handle );
+
+	FSFAT_TEST_RUN(
+	 "libfsfat_file_system_entry_sets",
+	 fsfat_test_file_system_entry_sets );
+
+#if defined( HAVE_FSFAT_TEST_MEMORY )
+
+	FSFAT_TEST_RUN(
+	 "libfsfat_file_system_memory_failures",
+	 fsfat_test_file_system_memory_failures );
+
+	FSFAT_TEST_RUN(
+	 "libfsfat_file_system_large_directory_failures",
+	 fsfat_test_file_system_large_directory_failures );
+
+	FSFAT_TEST_RUN(
+	 "libfsfat_file_system_get_data_stream_full_extents_array",
+	 fsfat_test_file_system_get_data_stream_full_extents_array );
+
+	FSFAT_TEST_RUN(
+	 "libfsfat_file_system_get_directory_failures",
+	 fsfat_test_file_system_get_directory_failures );
+
+#endif /* defined( HAVE_FSFAT_TEST_MEMORY ) */
+
+#if defined( FSFAT_TEST_FUNCTION_HOOKS ) && defined( HAVE_CLOCK_GETTIME )
+
+	FSFAT_TEST_RUN(
+	 "libfsfat_file_system_initialize_clock_failure",
+	 fsfat_test_file_system_initialize_clock_failure );
+
+#endif /* defined( FSFAT_TEST_FUNCTION_HOOKS ) && defined( HAVE_CLOCK_GETTIME ) */
 
 #endif /* defined( __GNUC__ ) && !defined( LIBFSFAT_DLL_IMPORT ) */
 

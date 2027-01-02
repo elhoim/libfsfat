@@ -288,6 +288,155 @@ on_error:
 	return( 0 );
 }
 
+/* Value free function that always fails
+ * Returns -1
+ */
+static int fsfat_test_block_tree_failing_value_free(
+            intptr_t **value,
+            libcerror_error_t **error )
+{
+	static char *function = "fsfat_test_block_tree_failing_value_free";
+
+	*value = NULL;
+
+	libcerror_error_set(
+	 error,
+	 LIBCERROR_ERROR_DOMAIN_RUNTIME,
+	 LIBCERROR_RUNTIME_ERROR_FINALIZE_FAILED,
+	 "%s: unable to free value.",
+	 function );
+
+	return( -1 );
+}
+
+/* Tests the libfsfat_block_tree_free function with a value free function that fails
+ * Returns 1 if successful or 0 if not
+ */
+int fsfat_test_block_tree_free_failing_value_free(
+     void )
+{
+	libcerror_error_t *error                               = NULL;
+	libfsfat_block_descriptor_t *block_descriptor          = NULL;
+	libfsfat_block_descriptor_t *existing_block_descriptor = NULL;
+	libfsfat_block_tree_node_t *leaf_block_tree_node       = NULL;
+	libfsfat_block_tree_t *block_tree                      = NULL;
+	off64_t block_offset                                   = 0;
+	int leaf_value_index                                   = 0;
+	int result                                             = 0;
+
+	result = libfsfat_block_tree_initialize(
+	          &block_tree,
+	          4096,
+	          512,
+	          &error );
+
+	FSFAT_TEST_ASSERT_EQUAL_INT(
+	 "result",
+	 result,
+	 1 );
+
+	result = libfsfat_block_descriptor_initialize(
+	          &block_descriptor,
+	          &error );
+
+	FSFAT_TEST_ASSERT_EQUAL_INT(
+	 "result",
+	 result,
+	 1 );
+
+	result = libfsfat_block_tree_insert_block_descriptor_by_offset(
+	          block_tree,
+	          0,
+	          block_descriptor,
+	          &leaf_value_index,
+	          &leaf_block_tree_node,
+	          &existing_block_descriptor,
+	          &error );
+
+	FSFAT_TEST_ASSERT_EQUAL_INT(
+	 "result",
+	 result,
+	 1 );
+
+	/* Test retrieving a block descriptor of which the index exceeds the entries of the array
+	 */
+	block_tree->root_node->sub_node_size = 1;
+
+	result = libfsfat_block_tree_get_block_descriptor_by_offset(
+	          block_tree,
+	          1000,
+	          &existing_block_descriptor,
+	          &block_offset,
+	          &error );
+
+	FSFAT_TEST_ASSERT_EQUAL_INT(
+	 "result",
+	 result,
+	 -1 );
+
+	FSFAT_TEST_ASSERT_IS_NOT_NULL(
+	 "error",
+	 error );
+
+	libcerror_error_free(
+	 &error );
+
+	/* The value free function does not free the block descriptor, which is freed separately
+	 */
+	result = libfsfat_block_tree_free(
+	          &block_tree,
+	          &fsfat_test_block_tree_failing_value_free,
+	          &error );
+
+	FSFAT_TEST_ASSERT_EQUAL_INT(
+	 "result",
+	 result,
+	 -1 );
+
+	FSFAT_TEST_ASSERT_IS_NULL(
+	 "block_tree",
+	 block_tree );
+
+	FSFAT_TEST_ASSERT_IS_NOT_NULL(
+	 "error",
+	 error );
+
+	libcerror_error_free(
+	 &error );
+
+	result = libfsfat_block_descriptor_free(
+	          &block_descriptor,
+	          &error );
+
+	FSFAT_TEST_ASSERT_EQUAL_INT(
+	 "result",
+	 result,
+	 1 );
+
+	return( 1 );
+
+on_error:
+	if( error != NULL )
+	{
+		libcerror_error_free(
+		 &error );
+	}
+	if( block_tree != NULL )
+	{
+		libfsfat_block_tree_free(
+		 &block_tree,
+		 NULL,
+		 NULL );
+	}
+	if( block_descriptor != NULL )
+	{
+		libfsfat_block_descriptor_free(
+		 &block_descriptor,
+		 NULL );
+	}
+	return( 0 );
+}
+
 /* Tests the libfsfat_block_tree_get_block_descriptor_by_offset function
  * Returns 1 if successful or 0 if not
  */
@@ -903,6 +1052,10 @@ int main(
 	FSFAT_TEST_RUN(
 	 "libfsfat_block_tree_free",
 	 fsfat_test_block_tree_free );
+
+	FSFAT_TEST_RUN(
+	 "libfsfat_block_tree_free_failing_value_free",
+	 fsfat_test_block_tree_free_failing_value_free );
 
 	FSFAT_TEST_RUN(
 	 "libfsfat_block_tree_get_block_descriptor_by_offset",

@@ -180,6 +180,10 @@
 				>
 			</File>
 			<File
+				RelativePath="..\..\tests\fsfat_test_function_hooks.c"
+				>
+			</File>
+			<File
 				RelativePath="..\..\tests\fsfat_test_functions.c"
 				>
 			</File>
@@ -199,6 +203,10 @@
 			>
 			<File
 				RelativePath="..\..\tests\fsfat_test_extern.h"
+				>
+			</File>
+			<File
+				RelativePath="..\..\tests\fsfat_test_function_hooks.h"
 				>
 			</File>
 			<File

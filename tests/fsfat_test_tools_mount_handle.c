@@ -1226,6 +1226,221 @@ on_error:
 	return( 0 );
 }
 
+/* Tests the mount_handle_open function with an invalid volume offset and the
+ * mount_handle_get_file_entry_by_path function with a nested path and failing allocations
+ * Returns 1 if successful or 0 if not
+ */
+int fsfat_test_tools_mount_handle_offset_and_paths(
+     void )
+{
+#if defined( HAVE_FSFAT_TEST_MEMORY )
+	system_character_t file_path[ 11 ]   = { LIBCPATH_SEPARATOR, 'H', 'E', 'L', 'L', 'O', '.', 'T', 'X', 'T', 0 };
+#endif
+	system_character_t nested_path[ 13 ] = { LIBCPATH_SEPARATOR, 'H', 'E', 'L', 'L', 'O', '.', 'T', 'X', 'T', LIBCPATH_SEPARATOR, 'A', 0 };
+
+	libcerror_error_t *error             = NULL;
+	mount_file_entry_t *file_entry       = NULL;
+	mount_handle_t *mount_handle         = NULL;
+	int result                           = 0;
+
+#if defined( HAVE_FSFAT_TEST_MEMORY )
+	int number_of_failures               = 0;
+	int test_number                      = 0;
+#endif
+
+	result = fsfat_test_tools_mount_handle_write_fat12_image(
+	          _SYSTEM_STRING( "fsfat_test_tools_mount_handle.raw" ) );
+
+	FSFAT_TEST_ASSERT_EQUAL_INT(
+	 "result",
+	 result,
+	 1 );
+
+	result = mount_handle_initialize(
+	          &mount_handle,
+	          &error );
+
+	FSFAT_TEST_ASSERT_EQUAL_INT(
+	 "result",
+	 result,
+	 1 );
+
+	/* Test open with a negative volume offset
+	 */
+	result = mount_handle_set_offset(
+	          mount_handle,
+	          _SYSTEM_STRING( "-1" ),
+	          &error );
+
+	FSFAT_TEST_ASSERT_EQUAL_INT(
+	 "result",
+	 result,
+	 1 );
+
+	result = mount_handle_open(
+	          mount_handle,
+	          _SYSTEM_STRING( "fsfat_test_tools_mount_handle.raw" ),
+	          &error );
+
+	FSFAT_TEST_ASSERT_EQUAL_INT(
+	 "result",
+	 result,
+	 -1 );
+
+	FSFAT_TEST_ASSERT_IS_NOT_NULL(
+	 "error",
+	 error );
+
+	libcerror_error_free(
+	 &error );
+
+	result = mount_handle_set_offset(
+	          mount_handle,
+	          _SYSTEM_STRING( "0" ),
+	          &error );
+
+	FSFAT_TEST_ASSERT_EQUAL_INT(
+	 "result",
+	 result,
+	 1 );
+
+	result = mount_handle_open(
+	          mount_handle,
+	          _SYSTEM_STRING( "fsfat_test_tools_mount_handle.raw" ),
+	          &error );
+
+	FSFAT_TEST_ASSERT_EQUAL_INT(
+	 "result",
+	 result,
+	 1 );
+
+	/* Test a path below a file
+	 */
+	result = mount_handle_get_file_entry_by_path(
+	          mount_handle,
+	          nested_path,
+	          &file_entry,
+	          &error );
+
+	FSFAT_TEST_ASSERT_EQUAL_INT(
+	 "result",
+	 result,
+	 0 );
+
+	FSFAT_TEST_ASSERT_IS_NULL(
+	 "file_entry",
+	 file_entry );
+
+	FSFAT_TEST_ASSERT_IS_NULL(
+	 "error",
+	 error );
+
+#if defined( HAVE_FSFAT_TEST_MEMORY )
+
+	/* Fail the last 2 allocations, which are those of the mount file entry and its name
+	 */
+	for( test_number = 63;
+	     ( test_number >= 0 ) && ( number_of_failures < 2 );
+	     test_number-- )
+	{
+		fsfat_test_malloc_attempts_before_fail = test_number;
+
+		result = mount_handle_get_file_entry_by_path(
+		          mount_handle,
+		          file_path,
+		          &file_entry,
+		          &error );
+
+		if( fsfat_test_malloc_attempts_before_fail != -1 )
+		{
+			fsfat_test_malloc_attempts_before_fail = -1;
+
+			if( file_entry != NULL )
+			{
+				mount_file_entry_free(
+				 &file_entry,
+				 NULL );
+			}
+			continue;
+		}
+		number_of_failures++;
+
+		FSFAT_TEST_ASSERT_EQUAL_INT(
+		 "result",
+		 result,
+		 -1 );
+
+		FSFAT_TEST_ASSERT_IS_NULL(
+		 "file_entry",
+		 file_entry );
+
+		FSFAT_TEST_ASSERT_IS_NOT_NULL(
+		 "error",
+		 error );
+
+		libcerror_error_free(
+		 &error );
+	}
+	FSFAT_TEST_ASSERT_EQUAL_INT(
+	 "number_of_failures",
+	 number_of_failures,
+	 2 );
+
+#endif /* defined( HAVE_FSFAT_TEST_MEMORY ) */
+
+	result = mount_handle_close(
+	          mount_handle,
+	          &error );
+
+	FSFAT_TEST_ASSERT_EQUAL_INT(
+	 "result",
+	 result,
+	 0 );
+
+	result = mount_handle_free(
+	          &mount_handle,
+	          &error );
+
+	FSFAT_TEST_ASSERT_EQUAL_INT(
+	 "result",
+	 result,
+	 1 );
+
+	remove(
+	 "fsfat_test_tools_mount_handle.raw" );
+
+	return( 1 );
+
+on_error:
+#if defined( HAVE_FSFAT_TEST_MEMORY )
+	fsfat_test_malloc_attempts_before_fail = -1;
+#endif
+	if( error != NULL )
+	{
+		libcerror_error_free(
+		 &error );
+	}
+	if( file_entry != NULL )
+	{
+		mount_file_entry_free(
+		 &file_entry,
+		 NULL );
+	}
+	if( mount_handle != NULL )
+	{
+		mount_handle_close(
+		 mount_handle,
+		 NULL );
+		mount_handle_free(
+		 &mount_handle,
+		 NULL );
+	}
+	remove(
+	 "fsfat_test_tools_mount_handle.raw" );
+
+	return( 0 );
+}
+
 /* The main program
  */
 #if defined( HAVE_WIDE_SYSTEM_CHARACTER )
@@ -1252,6 +1467,10 @@ int main(
 	FSFAT_TEST_RUN(
 	 "mount_handle_open_and_query",
 	 fsfat_test_tools_mount_handle_open_and_query );
+
+	FSFAT_TEST_RUN(
+	 "mount_handle_offset_and_paths",
+	 fsfat_test_tools_mount_handle_offset_and_paths );
 
 	return( EXIT_SUCCESS );
 

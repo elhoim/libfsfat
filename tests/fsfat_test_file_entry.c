@@ -39,9 +39,11 @@
 #include "fsfat_test_unused.h"
 
 #include "../libfsfat/libfsfat_definitions.h"
+#include "../libfsfat/libfsfat_directory.h"
 #include "../libfsfat/libfsfat_file_entry.h"
 #include "../libfsfat/libfsfat_file_system.h"
 #include "../libfsfat/libfsfat_io_handle.h"
+#include "../libfsfat/libfsfat_libcdata.h"
 
 /* Tests the libfsfat_file_entry_free function
  * Returns 1 if successful or 0 if not
@@ -2985,6 +2987,1635 @@ on_error:
 	return( 0 );
 }
 
+/* Creates an IO handle for the image of fsfat_test_file_entry_build_image
+ * Returns 1 if successful or -1 on error
+ */
+static int fsfat_test_file_entry_initialize_io_handle(
+            libfsfat_io_handle_t **io_handle,
+            libcerror_error_t **error )
+{
+	if( libfsfat_io_handle_initialize(
+	     io_handle,
+	     error ) != 1 )
+	{
+		return( -1 );
+	}
+	( *io_handle )->file_system_format       = LIBFSFAT_FILE_SYSTEM_FORMAT_FAT16;
+	( *io_handle )->bytes_per_sector         = 512;
+	( *io_handle )->cluster_block_size       = 512;
+	( *io_handle )->total_number_of_clusters = 8;
+	( *io_handle )->first_cluster_offset     = 0x0600;
+	( *io_handle )->volume_size              = 4096;
+
+	return( 1 );
+}
+
+/* Creates a file system and reads its allocation table and root directory
+ * The file system must be freed by the caller, also on error
+ * Returns 1 if successful or -1 on error
+ */
+static int fsfat_test_file_entry_open_file_system(
+            libfsfat_file_system_t **file_system,
+            libfsfat_io_handle_t *io_handle,
+            libbfio_handle_t *file_io_handle,
+            libcerror_error_t **error )
+{
+	if( libfsfat_file_system_initialize(
+	     file_system,
+	     io_handle,
+	     error ) != 1 )
+	{
+		return( -1 );
+	}
+	if( libfsfat_file_system_read_allocation_table(
+	     *file_system,
+	     file_io_handle,
+	     0x0200,
+	     512,
+	     error ) != 1 )
+	{
+		return( -1 );
+	}
+	if( libfsfat_file_system_read_root_directory(
+	     *file_system,
+	     file_io_handle,
+	     0x0400,
+	     512,
+	     0,
+	     error ) != 1 )
+	{
+		return( -1 );
+	}
+	return( 1 );
+}
+
+#if defined( HAVE_FSFAT_TEST_MEMORY )
+
+/* Runs one of the file entry operations and frees the output
+ * Returns 1 if successful, -1 on error or -2 if the output of a failed operation was set
+ */
+static int fsfat_test_file_entry_run_operation(
+            int operation,
+            libfsfat_file_entry_t *file_entry,
+            libcerror_error_t **error )
+{
+	uint8_t buffer[ 16 ];
+	uint8_t utf8_name[ 64 ];
+	uint16_t utf16_name[ 64 ];
+	uint16_t utf16_subdir[ 7 ]            = { 'S', 'U', 'B', 'D', 'I', 'R', 0 };
+
+	libfsfat_file_entry_t *sub_file_entry = NULL;
+	size64_t extent_size                  = 0;
+	off64_t extent_offset                 = 0;
+	off64_t offset                        = 0;
+	size_t name_size                      = 0;
+	ssize_t read_count                    = 0;
+	uint64_t value_64bit                  = 0;
+	uint32_t extent_flags                 = 0;
+	uint16_t file_attribute_flags         = 0;
+	int number_of_entries                 = 0;
+	int result                            = 0;
+
+	/* Operations 19 to 21 are used with the sub directory "SUBDIR"
+	 */
+	switch( operation )
+	{
+		case 0:
+		case 19:
+			result = libfsfat_file_entry_get_number_of_sub_file_entries(
+			          file_entry,
+			          &number_of_entries,
+			          error );
+			break;
+
+		case 1:
+			result = libfsfat_file_entry_get_sub_file_entry_by_index(
+			          file_entry,
+			          1,
+			          &sub_file_entry,
+			          error );
+			break;
+
+		case 2:
+			result = libfsfat_file_entry_get_sub_file_entry_by_utf8_name(
+			          file_entry,
+			          (uint8_t *) "SUBDIR",
+			          6,
+			          &sub_file_entry,
+			          error );
+			break;
+
+		case 3:
+			result = libfsfat_file_entry_get_sub_file_entry_by_utf16_name(
+			          file_entry,
+			          utf16_subdir,
+			          6,
+			          &sub_file_entry,
+			          error );
+			break;
+
+		case 4:
+			read_count = libfsfat_file_entry_read_buffer(
+			              file_entry,
+			              buffer,
+			              16,
+			              error );
+
+			result = ( read_count == 16 ) ? 1 : -1;
+
+			break;
+
+		case 5:
+			read_count = libfsfat_file_entry_read_buffer_at_offset(
+			              file_entry,
+			              buffer,
+			              16,
+			              520,
+			              error );
+
+			result = ( read_count == 16 ) ? 1 : -1;
+
+			break;
+
+		case 6:
+			offset = libfsfat_file_entry_seek_offset(
+			          file_entry,
+			          0,
+			          SEEK_END,
+			          error );
+
+			result = ( offset == 600 ) ? 1 : -1;
+
+			break;
+
+		case 7:
+			result = libfsfat_file_entry_get_offset(
+			          file_entry,
+			          &offset,
+			          error );
+			break;
+
+		case 8:
+			result = libfsfat_file_entry_get_number_of_extents(
+			          file_entry,
+			          &number_of_entries,
+			          error );
+			break;
+
+		case 9:
+			result = libfsfat_file_entry_get_extent_by_index(
+			          file_entry,
+			          0,
+			          &extent_offset,
+			          &extent_size,
+			          &extent_flags,
+			          error );
+			break;
+
+		case 10:
+			result = libfsfat_file_entry_get_utf8_name_size(
+			          file_entry,
+			          &name_size,
+			          error );
+			break;
+
+		case 11:
+			result = libfsfat_file_entry_get_utf8_name(
+			          file_entry,
+			          utf8_name,
+			          64,
+			          error );
+			break;
+
+		case 12:
+			result = libfsfat_file_entry_get_utf16_name_size(
+			          file_entry,
+			          &name_size,
+			          error );
+			break;
+
+		case 13:
+			result = libfsfat_file_entry_get_utf16_name(
+			          file_entry,
+			          utf16_name,
+			          64,
+			          error );
+			break;
+
+		case 14:
+			result = libfsfat_file_entry_get_access_time(
+			          file_entry,
+			          &value_64bit,
+			          error );
+			break;
+
+		case 15:
+			result = libfsfat_file_entry_get_creation_time(
+			          file_entry,
+			          &value_64bit,
+			          error );
+			break;
+
+		case 16:
+			result = libfsfat_file_entry_get_modification_time(
+			          file_entry,
+			          &value_64bit,
+			          error );
+			break;
+
+		case 17:
+			result = libfsfat_file_entry_get_file_attribute_flags(
+			          file_entry,
+			          &file_attribute_flags,
+			          error );
+			break;
+
+		case 20:
+			result = libfsfat_file_entry_get_sub_file_entry_by_index(
+			          file_entry,
+			          0,
+			          &sub_file_entry,
+			          error );
+			break;
+
+		case 21:
+			result = libfsfat_file_entry_get_sub_file_entry_by_utf8_name(
+			          file_entry,
+			          (uint8_t *) "inner.txt",
+			          9,
+			          &sub_file_entry,
+			          error );
+			break;
+
+		default:
+			result = libfsfat_file_entry_get_size(
+			          file_entry,
+			          &extent_size,
+			          error );
+			break;
+	}
+	if( sub_file_entry != NULL )
+	{
+		libfsfat_file_entry_free(
+		 &sub_file_entry,
+		 NULL );
+
+		if( result != 1 )
+		{
+			result = -2;
+		}
+	}
+	return( result );
+}
+
+/* Tests the libfsfat_file_entry functions with failing memory functions, reads and locks
+ * Returns 1 if successful or 0 if not
+ */
+int fsfat_test_file_entry_failures(
+     void )
+{
+	uint8_t image_data[ 4096 ];
+
+	fsfat_test_failing_io_handle_t failing_io_handle;
+
+	libbfio_handle_t *file_io_handle    = NULL;
+	libcerror_error_t *error            = NULL;
+	libfsfat_file_entry_t *file_entry   = NULL;
+	libfsfat_file_system_t *file_system = NULL;
+	libfsfat_io_handle_t *io_handle     = NULL;
+	int *attempts_before_fail           = NULL;
+	int function_index                  = 0;
+	int operation                       = 0;
+	int result                          = 0;
+	int test_number                     = 0;
+
+	result = fsfat_test_file_entry_build_image(
+	          image_data,
+	          4096 );
+
+	FSFAT_TEST_ASSERT_EQUAL_INT(
+	 "result",
+	 result,
+	 1 );
+
+	result = fsfat_test_open_failing_file_io_handle(
+	          &file_io_handle,
+	          &failing_io_handle,
+	          image_data,
+	          4096,
+	          &error );
+
+	FSFAT_TEST_ASSERT_EQUAL_INT(
+	 "result",
+	 result,
+	 1 );
+
+	result = fsfat_test_file_entry_initialize_io_handle(
+	          &io_handle,
+	          &error );
+
+	FSFAT_TEST_ASSERT_EQUAL_INT(
+	 "result",
+	 result,
+	 1 );
+
+	for( function_index = 0;
+	     function_index < 7;
+	     function_index++ )
+	{
+		switch( function_index )
+		{
+			case 0:
+				attempts_before_fail = &fsfat_test_malloc_attempts_before_fail;
+				break;
+
+			/* An optimized build can ignore the result of memset and memcpy
+			 */
+#if defined( OPTIMIZATION_DISABLED )
+			case 1:
+				attempts_before_fail = &fsfat_test_memset_attempts_before_fail;
+				break;
+
+			case 2:
+				attempts_before_fail = &fsfat_test_memcpy_attempts_before_fail;
+				break;
+
+#endif /* defined( OPTIMIZATION_DISABLED ) */
+
+			case 3:
+				attempts_before_fail = &fsfat_test_realloc_attempts_before_fail;
+				break;
+
+			case 4:
+				attempts_before_fail = &( failing_io_handle.reads_before_fail );
+				break;
+
+#if defined( HAVE_FSFAT_TEST_RWLOCK_HOOK )
+			case 5:
+				attempts_before_fail = &fsfat_test_pthread_rwlock_rdlock_attempts_before_fail;
+				break;
+
+			case 6:
+				attempts_before_fail = &fsfat_test_pthread_rwlock_wrlock_attempts_before_fail;
+				break;
+#endif
+			default:
+				continue;
+		}
+		for( operation = 0;
+		     operation < 22;
+		     operation++ )
+		{
+			/* Creating a file entry with failing memory functions is tested
+			 * by fsfat_test_file_entry_initialize
+			 */
+			if( ( function_index <= 1 )
+			 && ( ( ( operation >= 1 )
+			   &&  ( operation <= 3 ) )
+			  || ( operation >= 20 ) ) )
+			{
+				continue;
+			}
+			for( test_number = 0;
+			     test_number < 256;
+			     test_number++ )
+			{
+				result = fsfat_test_file_entry_open_file_system(
+				          &file_system,
+				          io_handle,
+				          file_io_handle,
+				          &error );
+
+				FSFAT_TEST_ASSERT_EQUAL_INT(
+				 "result",
+				 result,
+				 1 );
+
+				/* Operations 19 to 21 use the sub directory "SUBDIR", the first 4 operations
+				 * the root directory and the others the file "hello.txt"
+				 */
+				if( operation >= 19 )
+				{
+					result = libfsfat_file_system_get_file_entry_by_utf8_path(
+					          file_system,
+					          file_io_handle,
+					          (uint8_t *) "\\SUBDIR",
+					          7,
+					          &file_entry,
+					          &error );
+				}
+				else if( operation < 4 )
+				{
+					result = libfsfat_file_system_get_root_directory(
+					          file_system,
+					          file_io_handle,
+					          &file_entry,
+					          &error );
+				}
+				else
+				{
+					result = libfsfat_file_system_get_file_entry_by_utf8_path(
+					          file_system,
+					          file_io_handle,
+					          (uint8_t *) "\\hello.txt",
+					          10,
+					          &file_entry,
+					          &error );
+				}
+				FSFAT_TEST_ASSERT_EQUAL_INT(
+				 "result",
+				 result,
+				 1 );
+
+				*attempts_before_fail = test_number;
+
+				result = fsfat_test_file_entry_run_operation(
+				          operation,
+				          file_entry,
+				          &error );
+
+				if( *attempts_before_fail != -1 )
+				{
+					*attempts_before_fail = -1;
+
+					FSFAT_TEST_ASSERT_EQUAL_INT(
+					 "result",
+					 result,
+					 1 );
+
+					test_number = 256;
+				}
+				else
+				{
+					FSFAT_TEST_ASSERT_EQUAL_INT(
+					 "result",
+					 result,
+					 -1 );
+
+					FSFAT_TEST_ASSERT_IS_NOT_NULL(
+					 "error",
+					 error );
+
+					libcerror_error_free(
+					 &error );
+				}
+				result = libfsfat_file_entry_free(
+				          &file_entry,
+				          &error );
+
+				FSFAT_TEST_ASSERT_EQUAL_INT(
+				 "result",
+				 result,
+				 1 );
+
+				result = libfsfat_file_system_free(
+				          &file_system,
+				          &error );
+
+				FSFAT_TEST_ASSERT_EQUAL_INT(
+				 "result",
+				 result,
+				 1 );
+			}
+			/* All calls of the function that fails must have been tested
+			 */
+			FSFAT_TEST_ASSERT_GREATER_THAN_INT(
+			 "test_number",
+			 test_number,
+			 256 );
+		}
+	}
+	result = libfsfat_io_handle_free(
+	          &io_handle,
+	          &error );
+
+	FSFAT_TEST_ASSERT_EQUAL_INT(
+	 "result",
+	 result,
+	 1 );
+
+	result = fsfat_test_close_file_io_handle(
+	          &file_io_handle,
+	          &error );
+
+	FSFAT_TEST_ASSERT_EQUAL_INT(
+	 "result",
+	 result,
+	 0 );
+
+	return( 1 );
+
+on_error:
+	fsfat_test_malloc_attempts_before_fail  = -1;
+	fsfat_test_memset_attempts_before_fail  = -1;
+	fsfat_test_memcpy_attempts_before_fail  = -1;
+	fsfat_test_realloc_attempts_before_fail = -1;
+
+#if defined( HAVE_FSFAT_TEST_RWLOCK_HOOK )
+	fsfat_test_pthread_rwlock_rdlock_attempts_before_fail = -1;
+	fsfat_test_pthread_rwlock_wrlock_attempts_before_fail = -1;
+#endif
+	if( error != NULL )
+	{
+		libcerror_error_free(
+		 &error );
+	}
+	if( file_entry != NULL )
+	{
+		libfsfat_file_entry_free(
+		 &file_entry,
+		 NULL );
+	}
+	if( file_system != NULL )
+	{
+		libfsfat_file_system_free(
+		 &file_system,
+		 NULL );
+	}
+	if( io_handle != NULL )
+	{
+		libfsfat_io_handle_free(
+		 &io_handle,
+		 NULL );
+	}
+	if( file_io_handle != NULL )
+	{
+		libbfio_handle_free(
+		 &file_io_handle,
+		 NULL );
+	}
+	return( 0 );
+}
+
+#endif /* defined( HAVE_FSFAT_TEST_MEMORY ) */
+
+/* Tests the libfsfat_file_entry sub file entry functions with invalid arguments
+ * and the read functions with attribute flags that are not supported
+ * Returns 1 if successful or 0 if not
+ */
+int fsfat_test_file_entry_argument_errors(
+     void )
+{
+	uint8_t image_data[ 4096 ];
+	uint8_t read_buffer[ 16 ];
+	uint16_t utf16_name[ 7 ]                            = { 'S', 'U', 'B', 'D', 'I', 'R', 0 };
+
+	libbfio_handle_t *file_io_handle                    = NULL;
+	libcerror_error_t *error                            = NULL;
+	libfsfat_file_entry_t *file_entry                   = NULL;
+	libfsfat_file_entry_t *root_entry                   = NULL;
+	libfsfat_file_entry_t *sub_file_entry               = NULL;
+	libfsfat_file_system_t *file_system                 = NULL;
+	libfsfat_internal_file_entry_t *internal_file_entry = NULL;
+	libfsfat_io_handle_t *io_handle                     = NULL;
+	size64_t extent_size                                = 0;
+	off64_t extent_offset                               = 0;
+	off64_t offset                                      = 0;
+	ssize_t read_count                                  = 0;
+	uint32_t extent_flags                               = 0;
+	int number_of_extents                               = 0;
+	int result                                          = 0;
+	int test_number                                     = 0;
+
+	result = fsfat_test_file_entry_build_image(
+	          image_data,
+	          4096 );
+
+	FSFAT_TEST_ASSERT_EQUAL_INT(
+	 "result",
+	 result,
+	 1 );
+
+	result = fsfat_test_open_file_io_handle(
+	          &file_io_handle,
+	          image_data,
+	          4096,
+	          &error );
+
+	FSFAT_TEST_ASSERT_EQUAL_INT(
+	 "result",
+	 result,
+	 1 );
+
+	result = fsfat_test_file_entry_initialize_io_handle(
+	          &io_handle,
+	          &error );
+
+	FSFAT_TEST_ASSERT_EQUAL_INT(
+	 "result",
+	 result,
+	 1 );
+
+	result = fsfat_test_file_entry_open_file_system(
+	          &file_system,
+	          io_handle,
+	          file_io_handle,
+	          &error );
+
+	FSFAT_TEST_ASSERT_EQUAL_INT(
+	 "result",
+	 result,
+	 1 );
+
+	result = libfsfat_file_system_get_root_directory(
+	          file_system,
+	          file_io_handle,
+	          &root_entry,
+	          &error );
+
+	FSFAT_TEST_ASSERT_EQUAL_INT(
+	 "result",
+	 result,
+	 1 );
+
+	result = libfsfat_file_system_get_file_entry_by_utf8_path(
+	          file_system,
+	          file_io_handle,
+	          (uint8_t *) "\\hello.txt",
+	          10,
+	          &file_entry,
+	          &error );
+
+	FSFAT_TEST_ASSERT_EQUAL_INT(
+	 "result",
+	 result,
+	 1 );
+
+	/* Test without a file entry, a sub file entry pointer and with a sub file entry already set
+	 */
+	for( test_number = 0;
+	     test_number < 12;
+	     test_number++ )
+	{
+		/* Test cases 3, 7 and 9 to 11 have the sub file entry already set
+		 */
+		if( ( test_number == 3 )
+		 || ( test_number == 7 )
+		 || ( test_number >= 9 ) )
+		{
+			sub_file_entry = file_entry;
+		}
+		switch( test_number )
+		{
+			case 0:
+				result = libfsfat_internal_file_entry_get_sub_file_entry_by_index(
+				          NULL,
+				          0,
+				          &sub_file_entry,
+				          &error );
+				break;
+
+			case 1:
+				result = libfsfat_internal_file_entry_get_sub_file_entry_by_index(
+				          (libfsfat_internal_file_entry_t *) root_entry,
+				          0,
+				          NULL,
+				          &error );
+				break;
+
+			case 2:
+				result = libfsfat_file_entry_get_sub_file_entry_by_index(
+				          root_entry,
+				          0,
+				          NULL,
+				          &error );
+				break;
+
+			case 3:
+				result = libfsfat_file_entry_get_sub_file_entry_by_index(
+				          root_entry,
+				          0,
+				          &sub_file_entry,
+				          &error );
+				break;
+
+			case 4:
+				result = libfsfat_internal_file_entry_get_sub_file_entry_by_utf8_name(
+				          NULL,
+				          (uint8_t *) "SUBDIR",
+				          6,
+				          &sub_file_entry,
+				          &error );
+				break;
+
+			case 5:
+				result = libfsfat_internal_file_entry_get_sub_file_entry_by_utf8_name(
+				          (libfsfat_internal_file_entry_t *) root_entry,
+				          (uint8_t *) "SUBDIR",
+				          6,
+				          NULL,
+				          &error );
+				break;
+
+			case 6:
+				result = libfsfat_file_entry_get_sub_file_entry_by_utf8_name(
+				          root_entry,
+				          (uint8_t *) "SUBDIR",
+				          6,
+				          NULL,
+				          &error );
+				break;
+
+			case 7:
+				result = libfsfat_file_entry_get_sub_file_entry_by_utf8_name(
+				          root_entry,
+				          (uint8_t *) "SUBDIR",
+				          6,
+				          &sub_file_entry,
+				          &error );
+				break;
+
+			case 8:
+				result = libfsfat_file_entry_get_sub_file_entry_by_utf16_name(
+				          root_entry,
+				          utf16_name,
+				          6,
+				          NULL,
+				          &error );
+				break;
+
+			case 9:
+				result = libfsfat_file_entry_get_sub_file_entry_by_utf16_name(
+				          root_entry,
+				          utf16_name,
+				          6,
+				          &sub_file_entry,
+				          &error );
+				break;
+
+			case 10:
+				result = libfsfat_internal_file_entry_get_sub_file_entry_by_index(
+				          (libfsfat_internal_file_entry_t *) root_entry,
+				          0,
+				          &sub_file_entry,
+				          &error );
+				break;
+
+			default:
+				result = libfsfat_internal_file_entry_get_sub_file_entry_by_utf8_name(
+				          (libfsfat_internal_file_entry_t *) root_entry,
+				          (uint8_t *) "SUBDIR",
+				          6,
+				          &sub_file_entry,
+				          &error );
+				break;
+		}
+		if( ( test_number == 3 )
+		 || ( test_number == 7 )
+		 || ( test_number >= 9 ) )
+		{
+			FSFAT_TEST_ASSERT_EQUAL_INTPTR(
+			 "sub_file_entry",
+			 (intptr_t) sub_file_entry,
+			 (intptr_t) file_entry );
+
+			sub_file_entry = NULL;
+		}
+		FSFAT_TEST_ASSERT_EQUAL_INT(
+		 "result",
+		 result,
+		 -1 );
+
+		FSFAT_TEST_ASSERT_IS_NULL(
+		 "sub_file_entry",
+		 sub_file_entry );
+
+		FSFAT_TEST_ASSERT_IS_NOT_NULL(
+		 "error",
+		 error );
+
+		libcerror_error_free(
+		 &error );
+	}
+	result = libfsfat_file_entry_get_number_of_sub_file_entries(
+	          root_entry,
+	          NULL,
+	          &error );
+
+	FSFAT_TEST_ASSERT_EQUAL_INT(
+	 "result",
+	 result,
+	 -1 );
+
+	libcerror_error_free(
+	 &error );
+
+	result = libfsfat_internal_file_entry_get_directory(
+	          NULL,
+	          &error );
+
+	FSFAT_TEST_ASSERT_EQUAL_INT(
+	 "result",
+	 result,
+	 -1 );
+
+	libcerror_error_free(
+	 &error );
+
+	/* The directory of the root directory file entry is already set
+	 */
+	result = libfsfat_internal_file_entry_get_directory(
+	          (libfsfat_internal_file_entry_t *) root_entry,
+	          &error );
+
+	FSFAT_TEST_ASSERT_EQUAL_INT(
+	 "result",
+	 result,
+	 -1 );
+
+	libcerror_error_free(
+	 &error );
+
+	/* The root directory file entry has no directory entry and therefore no extents
+	 */
+	result = libfsfat_file_entry_get_number_of_extents(
+	          root_entry,
+	          &number_of_extents,
+	          &error );
+
+	FSFAT_TEST_ASSERT_EQUAL_INT(
+	 "result",
+	 result,
+	 -1 );
+
+	libcerror_error_free(
+	 &error );
+
+	result = libfsfat_file_entry_get_extent_by_index(
+	          root_entry,
+	          0,
+	          &extent_offset,
+	          &extent_size,
+	          &extent_flags,
+	          &error );
+
+	FSFAT_TEST_ASSERT_EQUAL_INT(
+	 "result",
+	 result,
+	 -1 );
+
+	libcerror_error_free(
+	 &error );
+
+	/* Test the read, seek and offset functions with device, directory and volume label flags
+	 */
+	internal_file_entry = (libfsfat_internal_file_entry_t *) file_entry;
+
+	internal_file_entry->file_attribute_flags = LIBFSFAT_FILE_ATTRIBUTE_FLAG_DEVICE
+	                                          | LIBFSFAT_FILE_ATTRIBUTE_FLAG_DIRECTORY
+	                                          | LIBFSFAT_FILE_ATTRIBUTE_FLAG_VOLUME_LABEL;
+
+	read_count = libfsfat_file_entry_read_buffer(
+	              file_entry,
+	              read_buffer,
+	              16,
+	              &error );
+
+	FSFAT_TEST_ASSERT_EQUAL_SSIZE(
+	 "read_count",
+	 read_count,
+	 (ssize_t) -1 );
+
+	libcerror_error_free(
+	 &error );
+
+	read_count = libfsfat_file_entry_read_buffer_at_offset(
+	              file_entry,
+	              read_buffer,
+	              16,
+	              0,
+	              &error );
+
+	FSFAT_TEST_ASSERT_EQUAL_SSIZE(
+	 "read_count",
+	 read_count,
+	 (ssize_t) -1 );
+
+	libcerror_error_free(
+	 &error );
+
+	offset = libfsfat_file_entry_seek_offset(
+	          file_entry,
+	          0,
+	          SEEK_SET,
+	          &error );
+
+	FSFAT_TEST_ASSERT_EQUAL_INT64(
+	 "offset",
+	 offset,
+	 (int64_t) -1 );
+
+	libcerror_error_free(
+	 &error );
+
+	result = libfsfat_file_entry_get_offset(
+	          file_entry,
+	          &offset,
+	          &error );
+
+	FSFAT_TEST_ASSERT_EQUAL_INT(
+	 "result",
+	 result,
+	 -1 );
+
+	libcerror_error_free(
+	 &error );
+
+	result = libfsfat_file_entry_free(
+	          &file_entry,
+	          &error );
+
+	FSFAT_TEST_ASSERT_EQUAL_INT(
+	 "result",
+	 result,
+	 1 );
+
+	result = libfsfat_file_entry_free(
+	          &root_entry,
+	          &error );
+
+	FSFAT_TEST_ASSERT_EQUAL_INT(
+	 "result",
+	 result,
+	 1 );
+
+	result = libfsfat_file_system_free(
+	          &file_system,
+	          &error );
+
+	FSFAT_TEST_ASSERT_EQUAL_INT(
+	 "result",
+	 result,
+	 1 );
+
+	result = libfsfat_io_handle_free(
+	          &io_handle,
+	          &error );
+
+	FSFAT_TEST_ASSERT_EQUAL_INT(
+	 "result",
+	 result,
+	 1 );
+
+	result = fsfat_test_close_file_io_handle(
+	          &file_io_handle,
+	          &error );
+
+	FSFAT_TEST_ASSERT_EQUAL_INT(
+	 "result",
+	 result,
+	 0 );
+
+	return( 1 );
+
+on_error:
+	if( error != NULL )
+	{
+		libcerror_error_free(
+		 &error );
+	}
+	if( file_entry != NULL )
+	{
+		libfsfat_file_entry_free(
+		 &file_entry,
+		 NULL );
+	}
+	if( root_entry != NULL )
+	{
+		libfsfat_file_entry_free(
+		 &root_entry,
+		 NULL );
+	}
+	if( file_system != NULL )
+	{
+		libfsfat_file_system_free(
+		 &file_system,
+		 NULL );
+	}
+	if( io_handle != NULL )
+	{
+		libfsfat_io_handle_free(
+		 &io_handle,
+		 NULL );
+	}
+	if( file_io_handle != NULL )
+	{
+		libbfio_handle_free(
+		 &file_io_handle,
+		 NULL );
+	}
+	return( 0 );
+}
+
+/* Tests the libfsfat_file_entry name functions with a name that is not valid UTF-16
+ * Returns 1 if successful or 0 if not
+ */
+int fsfat_test_file_entry_unpaired_surrogate_name(
+     void )
+{
+	uint8_t image_data[ 4096 ];
+	uint8_t utf8_name[ 64 ];
+	uint16_t utf16_name[ 64 ];
+	uint16_t utf16_search_name[ 2 ]       = { 'x', 0 };
+	uint16_t utf16_search_path[ 3 ]       = { '\\', 'x', 0 };
+
+	libbfio_handle_t *file_io_handle      = NULL;
+	libcerror_error_t *error              = NULL;
+	libfsfat_file_entry_t *file_entry     = NULL;
+	libfsfat_file_entry_t *root_entry     = NULL;
+	libfsfat_file_entry_t *sub_file_entry = NULL;
+	libfsfat_file_system_t *file_system   = NULL;
+	libfsfat_io_handle_t *io_handle       = NULL;
+	size_t name_size                      = 0;
+	int result                            = 0;
+	int test_number                       = 0;
+
+	result = fsfat_test_file_entry_build_image(
+	          image_data,
+	          4096 );
+
+	FSFAT_TEST_ASSERT_EQUAL_INT(
+	 "result",
+	 result,
+	 1 );
+
+	/* Replace the root directory by a long name entry, that contains the unpaired
+	 * low surrogate U+DC00, followed by the short name "A"
+	 */
+	memory_set(
+	 &( image_data[ 0x0400 ] ),
+	 0,
+	 512 );
+
+	image_data[ 0x0400 ] = 0x41;
+	image_data[ 0x0402 ] = 0xdc;
+	image_data[ 0x040b ] = 0x0f;
+
+	memory_set(
+	 &( image_data[ 0x0420 ] ),
+	 ' ',
+	 11 );
+
+	image_data[ 0x0420 ] = 'A';
+	image_data[ 0x042b ] = 0x20;
+
+	result = fsfat_test_open_file_io_handle(
+	          &file_io_handle,
+	          image_data,
+	          4096,
+	          &error );
+
+	FSFAT_TEST_ASSERT_EQUAL_INT(
+	 "result",
+	 result,
+	 1 );
+
+	result = fsfat_test_file_entry_initialize_io_handle(
+	          &io_handle,
+	          &error );
+
+	FSFAT_TEST_ASSERT_EQUAL_INT(
+	 "result",
+	 result,
+	 1 );
+
+	result = fsfat_test_file_entry_open_file_system(
+	          &file_system,
+	          io_handle,
+	          file_io_handle,
+	          &error );
+
+	FSFAT_TEST_ASSERT_EQUAL_INT(
+	 "result",
+	 result,
+	 1 );
+
+	result = libfsfat_file_system_get_root_directory(
+	          file_system,
+	          file_io_handle,
+	          &root_entry,
+	          &error );
+
+	FSFAT_TEST_ASSERT_EQUAL_INT(
+	 "result",
+	 result,
+	 1 );
+
+	result = libfsfat_file_entry_get_sub_file_entry_by_index(
+	          root_entry,
+	          0,
+	          &file_entry,
+	          &error );
+
+	FSFAT_TEST_ASSERT_EQUAL_INT(
+	 "result",
+	 result,
+	 1 );
+
+	for( test_number = 0;
+	     test_number < 8;
+	     test_number++ )
+	{
+		switch( test_number )
+		{
+			case 0:
+				result = libfsfat_file_entry_get_utf8_name_size(
+				          file_entry,
+				          &name_size,
+				          &error );
+				break;
+
+			case 1:
+				result = libfsfat_file_entry_get_utf8_name(
+				          file_entry,
+				          utf8_name,
+				          64,
+				          &error );
+				break;
+
+			case 2:
+				result = libfsfat_file_entry_get_utf16_name_size(
+				          file_entry,
+				          &name_size,
+				          &error );
+				break;
+
+			case 3:
+				result = libfsfat_file_entry_get_utf16_name(
+				          file_entry,
+				          utf16_name,
+				          64,
+				          &error );
+				break;
+
+			case 4:
+				result = libfsfat_file_entry_get_sub_file_entry_by_utf8_name(
+				          root_entry,
+				          (uint8_t *) "x",
+				          1,
+				          &sub_file_entry,
+				          &error );
+				break;
+
+			case 5:
+				result = libfsfat_file_entry_get_sub_file_entry_by_utf16_name(
+				          root_entry,
+				          utf16_search_name,
+				          1,
+				          &sub_file_entry,
+				          &error );
+				break;
+
+			case 6:
+				result = libfsfat_file_system_get_file_entry_by_utf8_path(
+				          file_system,
+				          file_io_handle,
+				          (uint8_t *) "\\x",
+				          2,
+				          &sub_file_entry,
+				          &error );
+				break;
+
+			default:
+				result = libfsfat_file_system_get_file_entry_by_utf16_path(
+				          file_system,
+				          file_io_handle,
+				          utf16_search_path,
+				          2,
+				          &sub_file_entry,
+				          &error );
+				break;
+		}
+		FSFAT_TEST_ASSERT_EQUAL_INT(
+		 "result",
+		 result,
+		 -1 );
+
+		FSFAT_TEST_ASSERT_IS_NULL(
+		 "sub_file_entry",
+		 sub_file_entry );
+
+		FSFAT_TEST_ASSERT_IS_NOT_NULL(
+		 "error",
+		 error );
+
+		libcerror_error_free(
+		 &error );
+	}
+	result = libfsfat_file_entry_free(
+	          &file_entry,
+	          &error );
+
+	FSFAT_TEST_ASSERT_EQUAL_INT(
+	 "result",
+	 result,
+	 1 );
+
+	result = libfsfat_file_entry_free(
+	          &root_entry,
+	          &error );
+
+	FSFAT_TEST_ASSERT_EQUAL_INT(
+	 "result",
+	 result,
+	 1 );
+
+	result = libfsfat_file_system_free(
+	          &file_system,
+	          &error );
+
+	FSFAT_TEST_ASSERT_EQUAL_INT(
+	 "result",
+	 result,
+	 1 );
+
+	result = libfsfat_io_handle_free(
+	          &io_handle,
+	          &error );
+
+	FSFAT_TEST_ASSERT_EQUAL_INT(
+	 "result",
+	 result,
+	 1 );
+
+	result = fsfat_test_close_file_io_handle(
+	          &file_io_handle,
+	          &error );
+
+	FSFAT_TEST_ASSERT_EQUAL_INT(
+	 "result",
+	 result,
+	 0 );
+
+	return( 1 );
+
+on_error:
+	if( error != NULL )
+	{
+		libcerror_error_free(
+		 &error );
+	}
+	if( sub_file_entry != NULL )
+	{
+		libfsfat_file_entry_free(
+		 &sub_file_entry,
+		 NULL );
+	}
+	if( file_entry != NULL )
+	{
+		libfsfat_file_entry_free(
+		 &file_entry,
+		 NULL );
+	}
+	if( root_entry != NULL )
+	{
+		libfsfat_file_entry_free(
+		 &root_entry,
+		 NULL );
+	}
+	if( file_system != NULL )
+	{
+		libfsfat_file_system_free(
+		 &file_system,
+		 NULL );
+	}
+	if( io_handle != NULL )
+	{
+		libfsfat_io_handle_free(
+		 &io_handle,
+		 NULL );
+	}
+	if( file_io_handle != NULL )
+	{
+		libbfio_handle_free(
+		 &file_io_handle,
+		 NULL );
+	}
+	return( 0 );
+}
+
+/* The function is not declared in the header
+ */
+int libfsfat_internal_file_entry_get_sub_file_entry_by_utf16_name(
+     libfsfat_internal_file_entry_t *internal_file_entry,
+     const uint16_t *utf16_string,
+     size_t utf16_string_length,
+     libfsfat_file_entry_t **sub_file_entry,
+     libcerror_error_t **error );
+
+/* Tests the libfsfat_file_entry functions with missing values
+ * Returns 1 if successful or 0 if not
+ */
+int fsfat_test_file_entry_missing_values(
+     void )
+{
+	uint8_t image_data[ 4096 ];
+	uint16_t utf16_name[ 7 ]                            = { 'S', 'U', 'B', 'D', 'I', 'R', 0 };
+
+	libbfio_handle_t *file_io_handle                    = NULL;
+	libcdata_array_t *file_entries_array                = NULL;
+	libcdata_array_t *saved_file_entries_array          = NULL;
+	libcerror_error_t *error                            = NULL;
+	libfsfat_directory_t *directory                     = NULL;
+	libfsfat_file_entry_t *root_entry                   = NULL;
+	libfsfat_file_entry_t *sub_file_entry               = NULL;
+	libfsfat_file_system_t *file_system                 = NULL;
+	libfsfat_internal_file_entry_t *internal_file_entry = NULL;
+	libfsfat_io_handle_t *io_handle                     = NULL;
+	int entry_index                                     = 0;
+	int result                                          = 0;
+	int test_number                                     = 0;
+
+	result = fsfat_test_file_entry_build_image(
+	          image_data,
+	          4096 );
+
+	FSFAT_TEST_ASSERT_EQUAL_INT(
+	 "result",
+	 result,
+	 1 );
+
+	result = fsfat_test_open_file_io_handle(
+	          &file_io_handle,
+	          image_data,
+	          4096,
+	          &error );
+
+	FSFAT_TEST_ASSERT_EQUAL_INT(
+	 "result",
+	 result,
+	 1 );
+
+	result = fsfat_test_file_entry_initialize_io_handle(
+	          &io_handle,
+	          &error );
+
+	FSFAT_TEST_ASSERT_EQUAL_INT(
+	 "result",
+	 result,
+	 1 );
+
+	result = fsfat_test_file_entry_open_file_system(
+	          &file_system,
+	          io_handle,
+	          file_io_handle,
+	          &error );
+
+	FSFAT_TEST_ASSERT_EQUAL_INT(
+	 "result",
+	 result,
+	 1 );
+
+	result = libfsfat_file_system_get_root_directory(
+	          file_system,
+	          file_io_handle,
+	          &root_entry,
+	          &error );
+
+	FSFAT_TEST_ASSERT_EQUAL_INT(
+	 "result",
+	 result,
+	 1 );
+
+	internal_file_entry = (libfsfat_internal_file_entry_t *) root_entry;
+
+	/* Test cases 0 to 3 call the internal function to retrieve a sub file entry by UTF-16 name
+	 * with invalid arguments, 4 and 5 retrieve a sub file entry without an IO handle
+	 */
+	for( test_number = 0;
+	     test_number < 6;
+	     test_number++ )
+	{
+		switch( test_number )
+		{
+			case 0:
+				result = libfsfat_internal_file_entry_get_sub_file_entry_by_utf16_name(
+				          NULL,
+				          utf16_name,
+				          6,
+				          &sub_file_entry,
+				          &error );
+				break;
+
+			case 1:
+				result = libfsfat_internal_file_entry_get_sub_file_entry_by_utf16_name(
+				          internal_file_entry,
+				          utf16_name,
+				          6,
+				          NULL,
+				          &error );
+				break;
+
+			case 2:
+				sub_file_entry = root_entry;
+
+				result = libfsfat_internal_file_entry_get_sub_file_entry_by_utf16_name(
+				          internal_file_entry,
+				          utf16_name,
+				          6,
+				          &sub_file_entry,
+				          &error );
+
+				sub_file_entry = NULL;
+
+				break;
+
+			case 3:
+				/* A root directory entry without a directory and directory entry
+				 */
+				directory                                 = internal_file_entry->directory;
+				internal_file_entry->directory            = NULL;
+				internal_file_entry->file_attribute_flags = LIBFSFAT_FILE_ATTRIBUTE_FLAG_DIRECTORY;
+
+				result = libfsfat_internal_file_entry_get_sub_file_entry_by_utf16_name(
+				          internal_file_entry,
+				          utf16_name,
+				          6,
+				          &sub_file_entry,
+				          &error );
+
+				internal_file_entry->directory = directory;
+
+				break;
+
+			case 4:
+				internal_file_entry->io_handle = NULL;
+
+				result = libfsfat_file_entry_get_sub_file_entry_by_utf8_name(
+				          root_entry,
+				          (uint8_t *) "SUBDIR",
+				          6,
+				          &sub_file_entry,
+				          &error );
+
+				internal_file_entry->io_handle = io_handle;
+
+				break;
+
+			default:
+				internal_file_entry->io_handle = NULL;
+
+				result = libfsfat_file_entry_get_sub_file_entry_by_utf16_name(
+				          root_entry,
+				          utf16_name,
+				          6,
+				          &sub_file_entry,
+				          &error );
+
+				internal_file_entry->io_handle = io_handle;
+
+				break;
+		}
+		FSFAT_TEST_ASSERT_EQUAL_INT(
+		 "result",
+		 result,
+		 -1 );
+
+		FSFAT_TEST_ASSERT_IS_NULL(
+		 "sub_file_entry",
+		 sub_file_entry );
+
+		FSFAT_TEST_ASSERT_IS_NOT_NULL(
+		 "error",
+		 error );
+
+		libcerror_error_free(
+		 &error );
+	}
+	/* Test retrieving a sub file entry of a directory with a file entry that is not set
+	 */
+	result = libcdata_array_initialize(
+	          &file_entries_array,
+	          0,
+	          &error );
+
+	FSFAT_TEST_ASSERT_EQUAL_INT(
+	 "result",
+	 result,
+	 1 );
+
+	result = libcdata_array_append_entry(
+	          file_entries_array,
+	          &entry_index,
+	          NULL,
+	          &error );
+
+	FSFAT_TEST_ASSERT_EQUAL_INT(
+	 "result",
+	 result,
+	 1 );
+
+	saved_file_entries_array                           = internal_file_entry->directory->file_entries_array;
+	internal_file_entry->directory->file_entries_array = file_entries_array;
+
+	result = libfsfat_file_entry_get_sub_file_entry_by_index(
+	          root_entry,
+	          0,
+	          &sub_file_entry,
+	          &error );
+
+	internal_file_entry->directory->file_entries_array = saved_file_entries_array;
+
+	FSFAT_TEST_ASSERT_EQUAL_INT(
+	 "result",
+	 result,
+	 -1 );
+
+	FSFAT_TEST_ASSERT_IS_NULL(
+	 "sub_file_entry",
+	 sub_file_entry );
+
+	libcerror_error_free(
+	 &error );
+
+	result = libcdata_array_free(
+	          &file_entries_array,
+	          NULL,
+	          &error );
+
+	FSFAT_TEST_ASSERT_EQUAL_INT(
+	 "result",
+	 result,
+	 1 );
+
+	result = libfsfat_file_entry_free(
+	          &root_entry,
+	          &error );
+
+	FSFAT_TEST_ASSERT_EQUAL_INT(
+	 "result",
+	 result,
+	 1 );
+
+	result = libfsfat_file_system_free(
+	          &file_system,
+	          &error );
+
+	FSFAT_TEST_ASSERT_EQUAL_INT(
+	 "result",
+	 result,
+	 1 );
+
+	result = libfsfat_io_handle_free(
+	          &io_handle,
+	          &error );
+
+	FSFAT_TEST_ASSERT_EQUAL_INT(
+	 "result",
+	 result,
+	 1 );
+
+	result = fsfat_test_close_file_io_handle(
+	          &file_io_handle,
+	          &error );
+
+	FSFAT_TEST_ASSERT_EQUAL_INT(
+	 "result",
+	 result,
+	 0 );
+
+	return( 1 );
+
+on_error:
+	if( error != NULL )
+	{
+		libcerror_error_free(
+		 &error );
+	}
+	if( file_entries_array != NULL )
+	{
+		libcdata_array_free(
+		 &file_entries_array,
+		 NULL,
+		 NULL );
+	}
+	if( root_entry != NULL )
+	{
+		libfsfat_file_entry_free(
+		 &root_entry,
+		 NULL );
+	}
+	if( file_system != NULL )
+	{
+		libfsfat_file_system_free(
+		 &file_system,
+		 NULL );
+	}
+	if( io_handle != NULL )
+	{
+		libfsfat_io_handle_free(
+		 &io_handle,
+		 NULL );
+	}
+	if( file_io_handle != NULL )
+	{
+		libbfio_handle_free(
+		 &file_io_handle,
+		 NULL );
+	}
+	return( 0 );
+}
+
 #endif /* defined( __GNUC__ ) && !defined( LIBFSFAT_DLL_IMPORT ) */
 
 /* The main program
@@ -3019,6 +4650,26 @@ int main(
 	FSFAT_TEST_RUN(
 	 "libfsfat_file_entry_operations",
 	 fsfat_test_file_entry_operations );
+
+	FSFAT_TEST_RUN(
+	 "libfsfat_file_entry_argument_errors",
+	 fsfat_test_file_entry_argument_errors );
+
+	FSFAT_TEST_RUN(
+	 "libfsfat_file_entry_missing_values",
+	 fsfat_test_file_entry_missing_values );
+
+	FSFAT_TEST_RUN(
+	 "libfsfat_file_entry_unpaired_surrogate_name",
+	 fsfat_test_file_entry_unpaired_surrogate_name );
+
+#if defined( HAVE_FSFAT_TEST_MEMORY )
+
+	FSFAT_TEST_RUN(
+	 "libfsfat_file_entry_failures",
+	 fsfat_test_file_entry_failures );
+
+#endif /* defined( HAVE_FSFAT_TEST_MEMORY ) */
 
 #endif /* defined( __GNUC__ ) && !defined( LIBFSFAT_DLL_IMPORT ) */
 

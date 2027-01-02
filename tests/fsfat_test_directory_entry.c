@@ -1630,6 +1630,326 @@ on_error:
 	return( 0 );
 }
 
+/* Tests the libfsfat_directory_entry_get_name_from_exfat_file_name_entries and
+ * get_name_from_vfat_long_file_name_entries functions with a missing name entry
+ * and a failing allocation of the name
+ * Returns 1 if successful or 0 if not
+ */
+int fsfat_test_directory_entry_get_name_from_name_entries_errors(
+     void )
+{
+	libcdata_array_t *name_entries_array        = NULL;
+	libcerror_error_t *error                    = NULL;
+	libfsfat_directory_entry_t *directory_entry = NULL;
+	int entry_index                             = 0;
+	int number_of_tests                         = 2;
+	int result                                  = 0;
+	int test_number                             = 0;
+
+#if defined( HAVE_FSFAT_TEST_MEMORY )
+	int attempts_before_fail                    = 0;
+#endif
+
+	result = libfsfat_directory_entry_initialize(
+	          &directory_entry,
+	          &error );
+
+	FSFAT_TEST_ASSERT_EQUAL_INT(
+	 "result",
+	 result,
+	 1 );
+
+	/* An array with 1 name entry that is not set
+	 */
+	result = libcdata_array_initialize(
+	          &name_entries_array,
+	          0,
+	          &error );
+
+	FSFAT_TEST_ASSERT_EQUAL_INT(
+	 "result",
+	 result,
+	 1 );
+
+	result = libcdata_array_append_entry(
+	          name_entries_array,
+	          &entry_index,
+	          NULL,
+	          &error );
+
+	FSFAT_TEST_ASSERT_EQUAL_INT(
+	 "result",
+	 result,
+	 1 );
+
+	/* Test cases: exFAT and VFAT with a missing name entry and then with a failing allocation
+	 */
+#if defined( HAVE_FSFAT_TEST_MEMORY )
+	number_of_tests = 4;
+#endif
+	for( test_number = 0;
+	     test_number < number_of_tests;
+	     test_number++ )
+	{
+#if defined( HAVE_FSFAT_TEST_MEMORY )
+		if( test_number >= 2 )
+		{
+			fsfat_test_malloc_attempts_before_fail = 0;
+		}
+#endif
+		if( ( test_number % 2 ) == 0 )
+		{
+			result = libfsfat_directory_entry_get_name_from_exfat_file_name_entries(
+			          directory_entry,
+			          name_entries_array,
+			          &error );
+		}
+		else
+		{
+			result = libfsfat_directory_entry_get_name_from_vfat_long_file_name_entries(
+			          directory_entry,
+			          name_entries_array,
+			          &error );
+		}
+#if defined( HAVE_FSFAT_TEST_MEMORY )
+		attempts_before_fail                   = fsfat_test_malloc_attempts_before_fail;
+		fsfat_test_malloc_attempts_before_fail = -1;
+
+		/* The requested failure must have happened
+		 */
+		FSFAT_TEST_ASSERT_EQUAL_INT(
+		 "attempts_before_fail",
+		 attempts_before_fail,
+		 -1 );
+#endif
+		FSFAT_TEST_ASSERT_EQUAL_INT(
+		 "result",
+		 result,
+		 -1 );
+
+		FSFAT_TEST_ASSERT_IS_NULL(
+		 "directory_entry->name",
+		 directory_entry->name );
+
+		FSFAT_TEST_ASSERT_EQUAL_SIZE(
+		 "directory_entry->name_size",
+		 directory_entry->name_size,
+		 (size_t) 0 );
+
+		FSFAT_TEST_ASSERT_IS_NOT_NULL(
+		 "error",
+		 error );
+
+		libcerror_error_free(
+		 &error );
+	}
+	result = libcdata_array_free(
+	          &name_entries_array,
+	          NULL,
+	          &error );
+
+	FSFAT_TEST_ASSERT_EQUAL_INT(
+	 "result",
+	 result,
+	 1 );
+
+	result = libfsfat_directory_entry_free(
+	          &directory_entry,
+	          &error );
+
+	FSFAT_TEST_ASSERT_EQUAL_INT(
+	 "result",
+	 result,
+	 1 );
+
+	return( 1 );
+
+on_error:
+#if defined( HAVE_FSFAT_TEST_MEMORY )
+	fsfat_test_malloc_attempts_before_fail = -1;
+#endif
+	if( error != NULL )
+	{
+		libcerror_error_free(
+		 &error );
+	}
+	if( name_entries_array != NULL )
+	{
+		libcdata_array_free(
+		 &name_entries_array,
+		 NULL,
+		 NULL );
+	}
+	if( directory_entry != NULL )
+	{
+		libfsfat_directory_entry_free(
+		 &directory_entry,
+		 NULL );
+	}
+	return( 0 );
+}
+
+#if defined( HAVE_FSFAT_TEST_MEMORY )
+
+/* Tests the libfsfat_directory_entry_get_name function with failing memory functions
+ * Returns 1 if successful or 0 if not
+ */
+int fsfat_test_directory_entry_get_name_memory_failures(
+     void )
+{
+	libcerror_error_t *error                           = NULL;
+	libfsfat_directory_entry_t *cloned_directory_entry = NULL;
+	libfsfat_directory_entry_t *directory_entry        = NULL;
+	int *attempts_before_fail                          = NULL;
+	int function_index                                 = 0;
+	int number_of_functions                            = 2;
+	int result                                         = 0;
+
+	/* Test cases: the name allocation of a short name and an exFAT volume label
+	 * and the name copy of an exFAT volume label, of which an optimized build
+	 * can ignore the result
+	 */
+#if defined( OPTIMIZATION_DISABLED )
+	number_of_functions = 3;
+#endif
+	for( function_index = 0;
+	     function_index < number_of_functions;
+	     function_index++ )
+	{
+		result = libfsfat_directory_entry_initialize(
+		          &directory_entry,
+		          &error );
+
+		FSFAT_TEST_ASSERT_EQUAL_INT(
+		 "result",
+		 result,
+		 1 );
+
+		result = libfsfat_directory_entry_read_data(
+		          directory_entry,
+		          ( function_index == 0 ) ? fsfat_test_directory_entry_short_file : fsfat_test_directory_entry_exfat_label,
+		          32,
+		          ( function_index == 0 ) ? LIBFSFAT_FILE_SYSTEM_FORMAT_FAT32 : LIBFSFAT_FILE_SYSTEM_FORMAT_EXFAT,
+		          &error );
+
+		FSFAT_TEST_ASSERT_EQUAL_INT(
+		 "result",
+		 result,
+		 1 );
+
+		attempts_before_fail = ( function_index < 2 ) ? &fsfat_test_malloc_attempts_before_fail : &fsfat_test_memcpy_attempts_before_fail;
+
+		*attempts_before_fail = 0;
+
+		result = libfsfat_directory_entry_get_name(
+		          directory_entry,
+		          &error );
+
+		if( *attempts_before_fail != -1 )
+		{
+			*attempts_before_fail = -1;
+		}
+		else
+		{
+			FSFAT_TEST_ASSERT_EQUAL_INT(
+			 "result",
+			 result,
+			 -1 );
+
+			FSFAT_TEST_ASSERT_IS_NULL(
+			 "directory_entry->name",
+			 directory_entry->name );
+
+			FSFAT_TEST_ASSERT_IS_NOT_NULL(
+			 "error",
+			 error );
+
+			libcerror_error_free(
+			 &error );
+		}
+		if( function_index == 0 )
+		{
+			/* Test clone with a failing allocation of the name of the source
+			 */
+			if( directory_entry->name != NULL )
+			{
+				memory_free(
+				 directory_entry->name );
+
+				directory_entry->name      = NULL;
+				directory_entry->name_size = 0;
+			}
+			fsfat_test_malloc_attempts_before_fail = 0;
+
+			result = libfsfat_directory_entry_clone(
+			          &cloned_directory_entry,
+			          directory_entry,
+			          &error );
+
+			if( fsfat_test_malloc_attempts_before_fail != -1 )
+			{
+				fsfat_test_malloc_attempts_before_fail = -1;
+
+				libfsfat_directory_entry_free(
+				 &cloned_directory_entry,
+				 NULL );
+			}
+			else
+			{
+				FSFAT_TEST_ASSERT_EQUAL_INT(
+				 "result",
+				 result,
+				 -1 );
+
+				FSFAT_TEST_ASSERT_IS_NULL(
+				 "cloned_directory_entry",
+				 cloned_directory_entry );
+
+				FSFAT_TEST_ASSERT_IS_NOT_NULL(
+				 "error",
+				 error );
+
+				libcerror_error_free(
+				 &error );
+			}
+		}
+		result = libfsfat_directory_entry_free(
+		          &directory_entry,
+		          &error );
+
+		FSFAT_TEST_ASSERT_EQUAL_INT(
+		 "result",
+		 result,
+		 1 );
+	}
+	return( 1 );
+
+on_error:
+	fsfat_test_malloc_attempts_before_fail = -1;
+	fsfat_test_memcpy_attempts_before_fail = -1;
+
+	if( error != NULL )
+	{
+		libcerror_error_free(
+		 &error );
+	}
+	if( cloned_directory_entry != NULL )
+	{
+		libfsfat_directory_entry_free(
+		 &cloned_directory_entry,
+		 NULL );
+	}
+	if( directory_entry != NULL )
+	{
+		libfsfat_directory_entry_free(
+		 &directory_entry,
+		 NULL );
+	}
+	return( 0 );
+}
+
+#endif /* defined( HAVE_FSFAT_TEST_MEMORY ) */
+
 /* Tests the directory entry name and comparison functions
  * Returns 1 if successful or 0 if not
  */
@@ -2379,6 +2699,18 @@ int main(
 	FSFAT_TEST_RUN(
 	 "libfsfat_directory_entry_names",
 	 fsfat_test_directory_entry_names );
+
+#if defined( HAVE_FSFAT_TEST_MEMORY )
+
+	FSFAT_TEST_RUN(
+	 "libfsfat_directory_entry_get_name_memory_failures",
+	 fsfat_test_directory_entry_get_name_memory_failures );
+
+#endif /* defined( HAVE_FSFAT_TEST_MEMORY ) */
+
+	FSFAT_TEST_RUN(
+	 "libfsfat_directory_entry_get_name_from_name_entries_errors",
+	 fsfat_test_directory_entry_get_name_from_name_entries_errors );
 
 #endif /* defined( __GNUC__ ) && !defined( LIBFSFAT_DLL_IMPORT ) */
 

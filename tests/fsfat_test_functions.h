@@ -60,9 +60,65 @@ int fsfat_test_open_file_io_handle(
      size_t data_size,
      libcerror_error_t **error );
 
+typedef struct fsfat_test_failing_io_handle fsfat_test_failing_io_handle_t;
+
+struct fsfat_test_failing_io_handle
+{
+	/* The data
+	 */
+	const uint8_t *data;
+
+	/* The data size
+	 */
+	size_t data_size;
+
+	/* The current offset
+	 */
+	off64_t offset;
+
+	/* Value to indicate the handle is open
+	 */
+	int is_open;
+
+	/* The number of reads before a read fails, where -1 represents never
+	 */
+	int reads_before_fail;
+
+	/* Value to indicate determining if the handle is open should fail
+	 */
+	int fail_is_open;
+
+	/* Value to indicate closing the handle should fail
+	 */
+	int fail_close;
+
+	/* Value to indicate retrieving the size should fail
+	 */
+	int fail_get_size;
+};
+
+int fsfat_test_open_failing_file_io_handle(
+     libbfio_handle_t **file_io_handle,
+     fsfat_test_failing_io_handle_t *io_handle,
+     const uint8_t *data,
+     size_t data_size,
+     libcerror_error_t **error );
+
 int fsfat_test_close_file_io_handle(
      libbfio_handle_t **file_io_handle,
      libcerror_error_t **error );
+
+int fsfat_test_write_file(
+     const system_character_t *filename,
+     const uint8_t *data,
+     size_t data_size );
+
+int fsfat_test_write_fat12_image(
+     const system_character_t *filename );
+
+int fsfat_test_file_contains_string(
+     const char *filename,
+     const char *expected_string );
 
 #if defined( __cplusplus )
 }
